@@ -47,6 +47,7 @@ class Options:
     allow_api_key: bool = False
     prefer_subtitles: bool = True              # napisy z YouTube zamiast Whispera, jeśli są
     ocr: bool = True                           # gęsty OCR napisów na ekranie (+ podpowiedzi słów dla Whispera)
+    source_link: str | None = None             # 0.17.2: link, z którego pobrano plik (Pobierz → Analizuj)
     move_source: bool = False                  # przenieś plik źródłowy do folderu wyników (wysłane z UI)
     on_partial: Callable | None = None         # wyniki etapów od razu, gdy gotowe (podgląd w UI): (rodzaj, dane)
     # szybki podgląd: wstępne streszczenie z mowy, potem pełne. None (domyślnie, 0.10.0) = automatycznie, gdy nic nie
@@ -239,6 +240,10 @@ def analyze(inp: str, opt: Options, log: Log = print) -> Path:
                 pass
         threading.Thread(target=early_text, daemon=True).start()
     src = resolve(inp, tmp, opt.cookies_from_browser)
+    # 0.17.2: link do filmu w raporcie i w prompcie dla Claude — dokładnie ten, który wkleił użytkownik
+    link = src.original if src.kind == "link" else (opt.source_link or None)
+    if link and not src.webpage_url:
+        src.webpage_url = link
     t_fetch = round(time.time() - t0, 1)
     name = _safe_name(src.title or src.path.stem)
     # 0.17.0: na wierzchu folderu wyniku tylko film, raport.html, raport.md i miniatura.jpg;
@@ -800,7 +805,7 @@ def analyze(inp: str, opt: Options, log: Log = print) -> Path:
         beats = audio_beats(tr.segments, info.duration)
     else:
         beats = build_beats(frames, tr.segments, info.duration, ocr_lines)
-    meta = {"tytuł": src.title, "autor": src.uploader, "długość": ts(info.duration),
+    meta = {"tytuł": src.title, "autor": src.uploader, "link do filmu": link, "długość": ts(info.duration),
             "język mowy": f"{name_pl(tr.language)} ({tr.language})" if tr.language else None}
     prompt = build_summary_prompt(beats, meta, gaps)             # wersja do wklejenia na claude.ai
     # 0.17.0: plik prompt_dla_claude.md powstaje dopiero po kliknięciu „Kopiuj prompt” (tekst czeka w analiza.json)
@@ -1076,7 +1081,7 @@ def analyze(inp: str, opt: Options, log: Log = print) -> Path:
         "schema": SCHEMA,
         "narzedzie": {"nazwa": "Vidsumly", "wersja": __version__},
         "utworzono": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
-        "zrodlo": {"rodzaj": src.kind, "wejscie": src.original, "url": src.webpage_url,
+        "zrodlo": {"rodzaj": src.kind, "wejscie": src.original, "url": src.webpage_url, "link": link,
                    "tytul": src.title, "autor": src.uploader, "plik": src.path.name,
                    "sha256": src_sha, "dlugosc_s": round(info.duration, 2),
                    "szerokosc": info.width, "wysokosc": info.height, "audio": info.has_audio, "wideo": info.has_video,
@@ -1229,7 +1234,7 @@ def _resources_md(z: dict | None) -> list[str]:
 def _report_md(r: dict) -> str:
     z = r["zrodlo"]
     L = [f"# {z['tytul'] or z['plik']}", "",
-         f"- Źródło: {z['url'] or z['wejscie']}",
+         f"- Źródło: {z.get('link') or z['url'] or z['wejscie']}",
          f"- Długość: {ts(z['dlugosc_s'])} · " + ("plik dźwiękowy (bez obrazu)" if z.get("wideo") is False else
                                                   f"obraz {z['szerokosc']}×{z['wysokosc']} · audio: {'tak' if z['audio'] else 'nie'}"),
          f"- Silniki: mowa `{r['ustawienia']['whisper']}`, obraz `{r['ustawienia']['obraz']}`, "

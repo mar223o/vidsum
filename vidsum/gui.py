@@ -578,7 +578,9 @@ class App:
             raise KeyError("nie ma takiego pobranego pliku")
         if mode not in ("pelna", "szybki", "mowa", "transkrypcja"):
             raise ValueError("tryb musi być: pelna, szybki, mowa albo transkrypcja")
-        sett = self.job_settings(None, mode)
+        sett = dict(self.job_settings(None, mode))
+        if re.match(r"https?://", str(src.source or "")):
+            sett["link_zrodla"] = src.source               # 0.17.2: raport i prompt dla Claude podają ten link
         job = Job(secrets.token_hex(4), str(src.out), Path(src.out).name, self.options(sett), None)
         job.settings = sett
         return self.worker.submit(job)
@@ -651,7 +653,8 @@ class App:
                        # 0.11.4: „zawsze” = wstępne streszczenie po ~20 s (całość ~1:28 na Twojej karcie, bo modele mowy/obrazu
                        # i tekstu nie mieszczą się naraz w 8 GB); „najszybciej” = tylko gdy nic nie kosztuje (całość ~1:15)
                        preview=None if s.get("tryb_podgladu") == "najszybciej" else True,
-                       mode=s.get("tryb") or "pelna")
+                       mode=s.get("tryb") or "pelna",
+                       source_link=s.get("link_zrodla") or None)    # 0.17.2: Pobierz → Analizuj: link z pobrania
 
     def translate_result(self, p: Path, lang: str, st: dict | None = None) -> dict:
         """Tłumaczy wynik (analiza.json) na `lang`: tylko teksty nowe albo zmienione od poprzedniego tłumaczenia

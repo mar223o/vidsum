@@ -180,3 +180,39 @@ def test_ui_buttons_on_finished_download(srv, tmp_path):
         assert started == [(str(mp4), "pelna")]
         assert not errors, errors
         b.close()
+
+
+# ---- 0.17.2: link, który wkleił użytkownik, w raporcie, w prompcie dla Claude i po „Pobierz → Analizuj”
+def test_report_and_prompt_show_pasted_link():
+    from vidsum.note import llm_text, source_link
+    a = {"zrodlo": {"rodzaj": "link", "wejscie": "https://www.instagram.com/reel/ABC/?igsh=x",
+                    "url": "https://www.instagram.com/reel/ABC/", "link": "https://www.instagram.com/reel/ABC/?igsh=x",
+                    "tytul": "Frytki", "plik": "f.mp4", "dlugosc_s": 30}}
+    md = llm_text(a)
+    assert "- **Link do filmu:** https://www.instagram.com/reel/ABC/?igsh=x" in md
+    from vidsum.report import report_html
+    assert '<a href="https://www.instagram.com/reel/ABC/?igsh=x">' in report_html(a, "techniczne/", None, None)
+    # starsza analiza bez pola „link”: wejście z linku; plik z dysku: bez linku, nazwa pliku
+    assert source_link({"rodzaj": "link", "wejscie": "https://youtu.be/x", "url": "https://www.youtube.com/watch?v=x"}) == "https://youtu.be/x"
+    assert source_link({"rodzaj": "plik", "wejscie": "C:/f.mp4", "plik": "f.mp4"}) is None
+    assert "- **Plik:** f.mp4" in llm_text({"zrodlo": {"rodzaj": "plik", "wejscie": "C:/f.mp4", "plik": "f.mp4", "dlugosc_s": 3}})
+
+
+def test_claude_prompt_contains_link():
+    from vidsum.analysis import build_summary_prompt
+    p = build_summary_prompt([], {"tytuł": "Frytki", "link do filmu": "https://youtu.be/x"}, [])
+    assert "link do filmu: https://youtu.be/x" in p
+
+
+def test_follow_up_keeps_download_link(srv, tmp_path):
+    base, app, res, started = srv
+    from vidsum.gui import Job
+    from vidsum.pipeline import Options
+    mp3 = tmp_path / "film.mp3"
+    mp3.write_bytes(b"ID3")
+    dl = Job("conv0002", "https://youtu.be/abc", "https://youtu.be/abc", Options(out_root=tmp_path), None)
+    dl.conv, dl.status, dl.out = {"format": "mp3"}, "gotowe", mp3
+    app.worker.jobs[dl.id] = dl
+    nj = app.follow_up(dl.id, "transkrypcja")
+    assert nj.settings["link_zrodla"] == "https://youtu.be/abc" and nj.opt.source_link == "https://youtu.be/abc"
+    assert app.options(nj.settings).source_link == "https://youtu.be/abc"     # także po odtworzeniu kolejki

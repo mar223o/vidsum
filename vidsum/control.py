@@ -49,10 +49,11 @@ def set_report(folders: list[Path], out: Path, failed: list[tuple[str, str]] | N
         rows.append(f"| {title} | {s.get('typ', '—')} | {mode} | {ts(dur)} | {_dur(total) if total else '—'} | "
                     f"{(total / dur):.2f}× | {quality.score(issues)} | "
                     f"{sum(1 for i in issues if i['poziom'] == 'blad')} / {sum(1 for i in issues if i['poziom'] == 'uwaga')} |")
-        details.append(f"### {title}\n- folder: `{f.name}` · wersja {(a.get('narzedzie') or {}).get('wersja', '?')} · "
+        from .note import source_link
+        details.append(f"### {title}\n" + (f"- link: {source_link(z)}\n" if source_link(z) else "") + f"- folder: `{f.name}` · wersja {(a.get('narzedzie') or {}).get('wersja', '?')} · "
                        f"metoda: {s.get('metoda', '—')}\n- etapy: {_stage_times(c) or '—'}\n"
                        + quality.to_markdown("kontrola", issues))
-        data.append({"folder": f.name, "tytul": z.get("tytul"), "typ": s.get("typ"), "tryb": mode, "dlugosc_s": dur,
+        data.append({"folder": f.name, "tytul": z.get("tytul"), "link": source_link(z), "typ": s.get("typ"), "tryb": mode, "dlugosc_s": dur,
                      "czasy": c, "wynik": quality.score(issues), "kontrola": issues,
                      "wersja": (a.get("narzedzie") or {}).get("wersja")})
     L = ["# Vidsumly — raport z zestawu filmów", "",

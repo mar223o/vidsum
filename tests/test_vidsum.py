@@ -343,6 +343,10 @@ def test_link_download_via_ytdlp(tmp_path):
     assert rc == 0
     r = json.loads((_only_dir(tmp_path) / "analiza.json").read_text(encoding="utf-8"))
     assert r["zrodlo"]["rodzaj"] == "link" and r["zrodlo"]["url"] == url
+    assert r["zrodlo"]["link"] == url                                        # 0.17.2: wklejony link w raporcie
+    assert f"- **Link do filmu:** {url}" in (_only_dir(tmp_path).parent / "raport.md").read_text(encoding="utf-8")
+    assert f'<a href="{url}">' in (_only_dir(tmp_path).parent / "raport.html").read_text(encoding="utf-8")
+    assert f"link do filmu: {url}" in r["prompt_dla_claude"]
 
 
 def test_bad_input_does_not_stop_batch(tmp_path, capsys):

@@ -39,6 +39,11 @@ def _yaml(v) -> str:
     return f'"{s}"'
 
 
+def source_link(z: dict) -> str | None:
+    """0.17.2: link do filmu, który wkleił użytkownik (starsze analizy: wejście z linku albo adres z yt-dlp)."""
+    return z.get("link") or (z.get("wejscie") if z.get("rodzaj") == "link" else None) or z.get("url") or None
+
+
 def llm_text(a: dict) -> str:
     """„Raport z filmu” (0.13.1: notatka + plik dla LLM w jednym) — do czytania i do rozmowy z innym modelem
     (NotebookLM, Claude, ChatGPT): metadane, legenda,
@@ -72,10 +77,10 @@ def llm_text(a: dict) -> str:
         return f"[{lab + ' ' if lab else ''}{_ts(t)}]"
 
     title = z.get("tytul") or "Analiza filmu"
-    src = z.get("url") or z.get("wejscie") or z.get("plik") or ""
+    link = source_link(z)
     L: list[str] = [f"# Raport z filmu: {title}", "",
                     f"- **Autor:** {z.get('autor') or 'brak danych'}",
-                    f"- **Źródło:** {src or 'brak danych'}",
+                    (f"- **Link do filmu:** {link}" if link else f"- **Plik:** {z.get('plik') or z.get('wejscie') or 'brak danych'}"),
                     f"- **Długość:** {_ts(z.get('dlugosc_s') or 0)} · **język mowy:** {tr.get('jezyk_nazwa') or tr.get('jezyk') or 'brak danych'}"
                     + (f" · **typ filmu:** {s.get('typ')}" if s.get("typ") else ""),
                     f"- **Przygotowane przez:** Vidsumly {(a.get('narzedzie') or {}).get('wersja', '')}, {a.get('utworzono') or ''}".rstrip(", "),
