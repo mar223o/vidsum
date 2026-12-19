@@ -170,7 +170,7 @@ def test_ts():
 def _only_dir(root: Path) -> Path:
     dirs = [d for d in root.iterdir() if d.is_dir() and not d.name.startswith("_")]
     assert len(dirs) == 1
-    return dirs[0]
+    return dirs[0] / "techniczne" if (dirs[0] / "techniczne").is_dir() else dirs[0]   # 0.17.0
 
 
 def test_end_to_end_ollama(tmp_path, ollama):
@@ -179,7 +179,12 @@ def test_end_to_end_ollama(tmp_path, ollama):
                "--model-obrazu", "fake-vl", "--streszczenie", "ollama", "--model-tekstowy", "fake-txt"])
     assert rc == 0
     out = _only_dir(out_root)
-    assert out.name.startswith("przepis żółć test_")
+    top = out.parent
+    assert out.name == "techniczne" and top.name.startswith("przepis żółć test_")
+    # 0.17.0: na wierzchu tylko raport.md, raport.html, miniatura.jpg (+ film, gdy pobrany/wysłany) i „techniczne”
+    assert sorted(p.name for p in top.iterdir()) == ["miniatura.jpg", "raport.html", "raport.md", "techniczne"]
+    assert (top / "miniatura.jpg").read_bytes()[:2] == b"\xff\xd8"
+    assert not (out / "prompt_dla_claude.md").exists() and (out / "przebieg.log").is_file() and (out / "kadry").is_dir()
     r = json.loads((out / "analiza.json").read_text(encoding="utf-8"))
     assert r["schema"] == "vidsum.analysis/1"
     assert r["zrodlo"]["plik"] == "przepis żółć test.mp4" and len(r["zrodlo"]["sha256"]) == 64
@@ -207,9 +212,10 @@ def test_end_to_end_ollama(tmp_path, ollama):
     imgs = [c for c in FakeOllama.calls if c.get("messages") and c["messages"][0].get("images")]
     assert len(imgs) == len(r["kadry"]) and imgs[0]["format"]["properties"]["obiekty"]["maxItems"] == 6   # schemat (0.7.7)
     assert any(c.get("keep_alive") == 0 for c in FakeOllama.calls)          # zwolnienie VRAM
-    prompt = (out / "prompt_dla_claude.md").read_text(encoding="utf-8")
+    prompt = json.loads((out / "analiza.json").read_text(encoding="utf-8"))["prompt_dla_claude"]   # 0.17.0: plik na żądanie
+    assert not (out / "prompt_dla_claude.md").exists()
     assert "[mowa]" in prompt and "brak danych" in prompt and "Teraz wlewamy" in prompt
-    md = (out / "raport.md").read_text(encoding="utf-8")
+    md = (out / "raport_techniczny.md").read_text(encoding="utf-8")
     assert "## W skrócie" in md and "(z mowy)" in md and "(z obrazu" in md
     assert "⏱ Czas analizy:" in md and "kadry " in md                     # czas w raporcie
     assert "## Tłumaczenie: angielski" in md and "oryginał: polski" in md
@@ -532,7 +538,7 @@ def test_ocr_in_pipeline_and_timeline(tmp_path):
     assert [n["text"] for n in r["napisy_ekranowe"]][:2] == ["Start with Maris", "Piper potatoes"]
     assert any("Maldon" in b["napisy"] for b in r["os_czasu"])
     assert r["czasy"]["ocr_s"] > 0
-    prompt = (_only_dir(tmp_path / "w") / "prompt_dla_claude.md").read_text(encoding="utf-8")
+    prompt = json.loads((_only_dir(tmp_path / "w") / "analiza.json").read_text(encoding="utf-8"))["prompt_dla_claude"]
     assert "NAPISY: " in prompt and "Maris" in prompt
 
 
@@ -1178,7 +1184,7 @@ def test_quick_preview_on_text_model_before_frames(tmp_path, ollama, monkeypatch
     assert "tekst_na_ekranie" not in fr["format"]["properties"] and fr["format"]["properties"]["obiekty"]["maxItems"] == 5
     r = json.loads((out / "analiza.json").read_text(encoding="utf-8"))
     assert r["podglad"]["po_s"] > 0 and r["streszczenie"]["dane"].get("wstepne") is None   # pełne zastąpiło wstępne
-    assert "Szybki podgląd" in (out / "raport.md").read_text(encoding="utf-8")
+    assert "Szybki podgląd" in (out / "raport_techniczny.md").read_text(encoding="utf-8")
 
 
 def test_no_quick_preview_when_switch_off(tmp_path, ollama):
@@ -1305,7 +1311,7 @@ def test_leftover_models_from_previous_analysis_are_freed(tmp_path, ollama, monk
     assert free < first_img
     assert any("z poprzedniej analizy: fake-txt (3101 MB)" in m for m in logs)
     assert any("inne programy zajmują 2414 MB" in m for m in logs)          # 5515 − 3101: tylko naprawdę inne programy
-    rep = (out / "raport.md").read_text(encoding="utf-8")
+    rep = (out / "raport_techniczny.md").read_text(encoding="utf-8")
     assert "modele z poprzedniej analizy (zwolnione na starcie): `fake-txt` 3101 MB; inne programy **2414 MB**" in rep
 
 

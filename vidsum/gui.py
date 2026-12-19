@@ -151,6 +151,12 @@ class Job:
                 "tytul_filmu": (self.partial.get("meta") or {}).get("tytul")}     # 0.15.0: tytuł w kolejce zamiast linku
 
 
+def result_root(out: Path) -> Path:
+    """0.17.0: folder wyniku (film, raport.html, raport.md, miniatura.jpg) — dla nowych analiz to rodzic „techniczne”."""
+    out = Path(out)
+    return out.parent if out.name == "techniczne" else out
+
+
 class Worker:
     """Kolejka filmów: jeden wątek, zadania po kolei — dwa filmy naraz nie zmieściłyby się w 8 GB VRAM
     (modele mowy i obrazu na tej samej karcie), a ffmpeg i Whisper i tak biorą wszystkie rdzenie.
@@ -421,7 +427,8 @@ class App:
         for root in roots:
             if not root.is_dir():
                 continue
-            for f in root.glob("*/analiza.json"):
+            # 0.17.0: nowe wyniki mają pliki techniczne w podfolderze „techniczne”; starsze — bezpośrednio w folderze
+            for f in [*root.glob("*/analiza.json"), *root.glob("*/techniczne/analiza.json")]:
                 d = f.parent.resolve()
                 if d in known:
                     continue
@@ -433,7 +440,7 @@ class App:
                     job.started, job.finished = 0.0, float(c.get("razem_s") or 0.0)
                 except Exception:
                     pass
-                job.label = job.card().get("tytul") or d.name
+                job.label = job.card().get("tytul") or result_root(d).name
                 self.worker.jobs[jid] = job
     def conv_folder(self) -> Path:
         """0.14.0: gdzie trafiają pliki z trybu „Konwersja” (domyślnie <folder wyników>\\Konwersje)."""
@@ -464,8 +471,10 @@ class App:
                 errors.append({"id": jid, "blad": "nie ma takiej gotowej analizy"})
                 continue
             out = Path(job.out)
+            tech = out
+            out = result_root(out)                           # 0.17.0: cały folder wyniku, nie tylko „techniczne”
             try:
-                inside = out.resolve().parent in roots and (out / "analiza.json").is_file()
+                inside = out.resolve().parent in roots and (tech / "analiza.json").is_file()
             except OSError:
                 inside = False
             if not inside:
@@ -537,6 +546,39 @@ class App:
             return
         self.notices.append({"tytul": msg[0], "tresc": msg[1], "czas": time.time()})
         threading.Thread(target=notify.toast, args=msg, daemon=True).start()
+
+    def claude_prompt(self, jid: str) -> str | None:
+        """0.17.0: prompt dla Claude — tekst czeka w analiza.json; plik techniczne/prompt_dla_claude.md powstaje
+        dopiero, gdy ktoś go chce (przycisk „Kopiuj prompt”). Starsze analizy mają plik od razu."""
+        job = self.worker.jobs.get(jid)
+        if not job or not job.out:
+            return None
+        f = Path(job.out) / "prompt_dla_claude.md"
+        if f.is_file():
+            return f.read_text(encoding="utf-8")
+        try:
+            txt = json.loads((Path(job.out) / "analiza.json").read_text(encoding="utf-8")).get("prompt_dla_claude")
+        except (OSError, ValueError):
+            return None
+        if not txt:
+            return None
+        try:
+            f.write_text(txt, encoding="utf-8")
+        except OSError:
+            pass
+        return txt
+
+    def follow_up(self, jid: str, mode: str) -> "Job":
+        """0.17.0: po pobraniu MP3/MP4 — ten plik od razu do analizy albo transkrypcji (przyciski w kolejce)."""
+        src = self.worker.jobs.get(jid)
+        if not src or not src.conv or src.status != "gotowe" or not src.out or not Path(src.out).is_file():
+            raise KeyError("nie ma takiego pobranego pliku")
+        if mode not in ("pelna", "szybki", "mowa", "transkrypcja"):
+            raise ValueError("tryb musi być: pelna, szybki, mowa albo transkrypcja")
+        sett = self.job_settings(None, mode)
+        job = Job(secrets.token_hex(4), str(src.out), Path(src.out).name, self.options(sett), None)
+        job.settings = sett
+        return self.worker.submit(job)
 
     def update_found(self, info: dict) -> None:
         """0.16.1: nowa wersja znaleziona → raz na wersję powiadomienie Windows (gdy włączone w ustawieniach)."""
@@ -992,20 +1034,35 @@ def make_handler(app: App):
             if m:
                 p = self._job_file(m.group(1), "czat.json")
                 return self._json(json.loads(p.read_text(encoding="utf-8")) if p and p.is_file() else [])
+            m = re.fullmatch(r"/api/zadania/(\w+)/prompt", u.path)
+            if m:                                        # 0.17.0: prompt dla Claude — plik powstaje dopiero teraz
+                txt = app.claude_prompt(m.group(1))
+                if txt is None:
+                    return self._json({"error": "brak promptu dla tej analizy"}, 404)
+                b = txt.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/markdown; charset=utf-8")
+                self.send_header("Content-Length", str(len(b)))
+                self.send_header("Cache-Control", "no-store")
+                if qs.get("pobierz"):
+                    self.send_header("Content-Disposition", "attachment; filename*=UTF-8''prompt_dla_claude.md")
+                self.end_headers()
+                self.wfile.write(b)
+                return
             m = re.fullmatch(r"/api/zadania/(\w+)/(notatka|dla_llm)", u.path)
             if m:
                 # 0.13.1: notatka i plik dla LLM to jeden „Raport z filmu” — zawsze z analiza.json (też dla starszych analiz)
                 p = self._job_file(m.group(1), "analiza.json")
                 if not p or not p.is_file():
                     return self._json({"error": "nie znaleziono"}, 404)
-                from .note import llm_text
-                b = llm_text(json.loads(p.read_text(encoding="utf-8"))).encode("utf-8")
+                from .report import report_md            # 0.17.0: ten sam raport co raport.md (kroki na końcu)
+                b = report_md(json.loads(p.read_text(encoding="utf-8"))).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/markdown; charset=utf-8")
                 self.send_header("Content-Length", str(len(b)))
                 self.send_header("Cache-Control", "no-store")
                 if qs.get("pobierz"):
-                    self.send_header("Content-Disposition", "attachment; filename*=UTF-8''raport_z_filmu.md")
+                    self.send_header("Content-Disposition", "attachment; filename*=UTF-8''raport.md")
                 self.end_headers()
                 self.wfile.write(b)
                 return
@@ -1157,6 +1214,15 @@ def make_handler(app: App):
                 except RuntimeError as e:
                     return self._json({"error": str(e)}, 409)
                 return self._json({**job.to_dict(), "duplikat": bool(dup)})
+            m = re.fullmatch(r"/api/zadania/(\w+)/dalej", u.path)
+            if m:                                        # 0.17.0: pobrany plik (MP3/MP4) → analiza albo transkrypcja
+                try:
+                    job = app.follow_up(m.group(1), str(self._body().get("tryb") or ""))
+                except (KeyError, ValueError) as e:
+                    return self._json({"error": str(e).strip("'")}, 400)
+                except RuntimeError as e:
+                    return self._json({"error": str(e)}, 409)
+                return self._json(job.to_dict())
             if u.path == "/api/biblioteka/wyczysc":       # 0.13.2: wybrane analizy do Kosza
                 b = self._body()
                 ids = b.get("usun")
@@ -1195,10 +1261,11 @@ def make_handler(app: App):
             if m:
                 job = app.worker.jobs.get(m.group(1))
                 p = self._job_file(m.group(1), "prompt_dla_claude.md")
-                if not job or not p:
+                prompt = app.claude_prompt(m.group(1)) if job else None
+                if not job or not p or not prompt:
                     return self._json({"error": "brak wyników"}, 404)
                 try:
-                    md = ClaudeCode().complete(p.read_text(encoding="utf-8"))
+                    md = ClaudeCode().complete(prompt)
                 except Exception as e:
                     return self._json({"error": str(e)}, 400)
                 (p.parent / "streszczenie_claude.md").write_text(md, encoding="utf-8")
@@ -1206,6 +1273,7 @@ def make_handler(app: App):
             m = re.fullmatch(r"/api/zadania/(\w+)/otworz", u.path)
             if m:
                 p = self._job_file(m.group(1), ".")
+                p = result_root(p) if p else p                 # 0.17.0: folder wyniku (film, raporty), nie „techniczne”
                 if not p:
                     return self._json({"error": "brak folderu"}, 404)
                 if os.name == "nt":

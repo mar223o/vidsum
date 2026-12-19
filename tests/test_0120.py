@@ -564,7 +564,7 @@ def test_mode_fast_speech_report_first_then_selected_frames(tmp_path, cue_subs):
     assert "## Pokazane na ekranie" in r["streszczenie"]["markdown"] and "zobaczcie jak to wygląda" in r["streszczenie"]["markdown"]
     assert any("Mowa + szybki obraz" in g for g in r["luki"])
     assert "raport_z_mowy_po_s" in r["czasy"] and r["czasy"]["obraz_s"] > 0
-    assert "OBRAZ: deska i nóż" in (out / "prompt_dla_claude.md").read_text(encoding="utf-8")
+    assert "OBRAZ: deska i nóż" in json.loads((out / "analiza.json").read_text(encoding="utf-8"))["prompt_dla_claude"]
     assert any("szybki obraz gotowy" in x for x in log)
 
 
@@ -1001,7 +1001,7 @@ def test_mp3_is_summarized_from_speech_without_frames(tmp_path, cue_subs, monkey
     assert any("plik dźwiękowy" in x for x in log) and any("Plik dźwiękowy" in g for g in r["luki"])
     assert r["os_czasu"] and r["os_czasu"][0]["kadr"] is None and "kroimy jedną cebulę" in r["os_czasu"][0]["slychac"]["tekst"]
     assert r["streszczenie"]["dane"]["streszczenie"], "streszczenie powstało"
-    md = (out / "raport.md").read_text(encoding="utf-8")
+    md = (out / "raport_techniczny.md").read_text(encoding="utf-8")
     assert "plik dźwiękowy (bez obrazu)" in md and "![kadr]" not in md and "**Obraz**" not in md and "kroimy jedną cebulę" in md
     html = (Path(__file__).parents[1] / "vidsum" / "web" / "index.html").read_text(encoding="utf-8")
     assert ".mp3" in html and "audio/*" in html and 'z.wideo === false' in html

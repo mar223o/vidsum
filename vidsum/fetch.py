@@ -22,6 +22,7 @@ class Source:
     subtitles_kind: str | None = None  # "autor" | "automatyczne"
     description: str | None = None     # opis od autora (YouTube itd.) — tekst autora, nie analiza
     chapters: list | None = None       # rozdziały od autora: [{"start", "end", "tytul"}]
+    thumbnail: Path | None = None      # 0.17.0: okładka filmu z serwisu (jpg) → miniatura.jpg w wynikach
 
 
 def is_url(s: str) -> bool:
@@ -51,6 +52,9 @@ def download(url: str, workdir: Path, cookies_from_browser: str | None = None, s
         "quiet": True,
         "no_warnings": True,
         "ffmpeg_location": str(Path(find_tool("ffmpeg")).parent),
+        # 0.17.0: okładka filmu (np. do importu przepisu do innej aplikacji) — jako jpg; brak okładki nie jest błędem
+        "writethumbnail": True,
+        "postprocessors": [{"key": "FFmpegThumbnailsConvertor", "format": "jpg", "when": "before_dl"}],
     }
     # napisy wybieramy dopiero po odczytaniu informacji o filmie (język oryginału), zob. choose_subtitle_lang
     if cookies_from_browser:
@@ -76,9 +80,12 @@ def download(url: str, workdir: Path, cookies_from_browser: str | None = None, s
     if not path.is_file():
         raise RuntimeError("yt-dlp nie zwrócił pobranego pliku.")
     sub, kind = pick_subtitles(info)
+    thumbs = [Path(t["filepath"]) for t in info.get("thumbnails") or [] if t.get("filepath")]
+    thumbs += sorted(workdir.glob(f"pobrane_{info.get('id', '')}*.jpg"))
+    thumb = next((t for t in thumbs if t.is_file()), None)
     return Source("link", url, path.resolve(), info.get("title"), info.get("uploader"),
                   info.get("webpage_url") or url, sub, kind, (info.get("description") or "").strip()[:5000] or None,
-                  author_chapters(info))
+                  author_chapters(info), thumb)
 
 
 def author_chapters(info: dict) -> list | None:

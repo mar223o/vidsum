@@ -70,17 +70,21 @@ def _call(name: str, args: dict) -> str:
     if name == "lista_analiz":
         root = _results_root()
         rows = []
-        for f in sorted(root.glob("*/analiza.json"), key=lambda p: -p.stat().st_mtime)[:100]:
+        found = [*root.glob("*/analiza.json"), *root.glob("*/techniczne/analiza.json")]   # 0.17.0: podfolder „techniczne”
+        for f in sorted(found, key=lambda p: -p.stat().st_mtime)[:100]:
             try:
                 r = json.loads(f.read_text(encoding="utf-8"))
                 d = ((r.get("streszczenie") or {}).get("dane") or {})
                 rows.append(f"- {d.get('tytul') or r['zrodlo'].get('tytul') or r['zrodlo'].get('plik')} "
-                            f"[{d.get('typ', '?')}, {ts(r['zrodlo'].get('dlugosc_s', 0))}] — {f.parent}")
+                            f"[{d.get('typ', '?')}, {ts(r['zrodlo'].get('dlugosc_s', 0))}] — "
+                            f"{f.parent.parent if f.parent.name == 'techniczne' else f.parent}")
             except Exception:
                 continue
         return f"Folder wyników: {root}\n" + ("\n".join(rows) or "Brak zapisanych analiz.")
     if name == "pobierz_analize":
         folder = Path(args["folder"]).expanduser()
+        if not (folder / "analiza.json").is_file() and (folder / "techniczne" / "analiza.json").is_file():
+            folder = folder / "techniczne"
         if not (folder / "analiza.json").is_file():
             raise ValueError(f"Brak analiza.json w {folder}")
         return _describe(folder)

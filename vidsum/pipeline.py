@@ -241,7 +241,9 @@ def analyze(inp: str, opt: Options, log: Log = print) -> Path:
     src = resolve(inp, tmp, opt.cookies_from_browser)
     t_fetch = round(time.time() - t0, 1)
     name = _safe_name(src.title or src.path.stem)
-    out = opt.out_root / f"{name}_{stamp}"
+    # 0.17.0: na wierzchu folderu wyniku tylko film, raport.html, raport.md i miniatura.jpg;
+    # wszystko inne (analiza.json, napisy, kadry, przebieg, prompt dla Claude…) w podfolderze „techniczne”
+    out = opt.out_root / f"{name}_{stamp}" / "techniczne"
     (out / "kadry").mkdir(parents=True, exist_ok=True)
     log(f"▶ {src.original}\n  wyniki: {out}")
 
@@ -801,7 +803,7 @@ def analyze(inp: str, opt: Options, log: Log = print) -> Path:
     meta = {"tytuł": src.title, "autor": src.uploader, "długość": ts(info.duration),
             "język mowy": f"{name_pl(tr.language)} ({tr.language})" if tr.language else None}
     prompt = build_summary_prompt(beats, meta, gaps)             # wersja do wklejenia na claude.ai
-    (out / "prompt_dla_claude.md").write_text(prompt, encoding="utf-8")
+    # 0.17.0: plik prompt_dla_claude.md powstaje dopiero po kliknięciu „Kopiuj prompt” (tekst czeka w analiza.json)
     json_prompt = build_json_prompt(beats, meta, gaps)           # wersja dla programu (dane do widoku)
 
     # 4) STRESZCZENIE + TŁUMACZENIA — samodzielnie, lokalnym modelem tekstowym (Claude tylko jako dodatek)
@@ -1031,7 +1033,7 @@ def analyze(inp: str, opt: Options, log: Log = print) -> Path:
             gaps.append(f"Tryb „Mowa + szybki obraz”: streszczenie powstało z mowy; opisano {len(frames)} wybranych kadrów, "
                         "a napisy z ekranu odczytano tylko z nich — to, co było na ekranie między nimi, mogło zostać pominięte.")
             beats = build_beats(frames, tr.segments, info.duration, ocr_lines)
-            (out / "prompt_dla_claude.md").write_text(build_summary_prompt(beats, meta, gaps), encoding="utf-8")
+            prompt = build_summary_prompt(beats, meta, gaps)
             log(f"        szybki obraz gotowy ({timings['obraz_s']:.1f} s: {len(frames)} kadrów, {len(ocr_lines)} napisów z ekranu)")
         except LLMError as e:                         # brak modelu obrazu itp. — raport z mowy zostaje
             gaps.append(f"Szybki obraz nie powstał ({e}) — wynik pochodzi z samej mowy.")
@@ -1061,10 +1063,10 @@ def analyze(inp: str, opt: Options, log: Log = print) -> Path:
     # plik wskazany ścieżką zostaje na miejscu (bez kopiowania dużych plików)
     src_sha = _sha256(src.path)
     if src.kind == "link" or opt.move_source:
-        dst = out / ("film" + src.path.suffix.lower())
+        dst = out.parent / ("film" + src.path.suffix.lower())    # 0.17.0: film na wierzchu folderu wyniku
         try:
             shutil.move(str(src.path), dst)
-            film_ref = dst.name
+            film_ref = "../" + dst.name
         except OSError:
             film_ref = str(src.path)
     else:
@@ -1096,6 +1098,7 @@ def analyze(inp: str, opt: Options, log: Log = print) -> Path:
         "luki": gaps,
         "czasy": timings,
         "podglad": {"po_s": pv["po_s"], "s": pv.get("s")} if pv.get("po_s") else None,
+        "prompt_dla_claude": prompt,             # 0.17.0: plik .md powstaje dopiero na życzenie (przycisk „Kopiuj”)
         "zasoby": zasoby if zasoby.get("przed") else None,
     }
     # 0.12.0: program sam sprawdza swój wynik (szablon, pokrycie filmu, liczby, obcy język, reklamy, cytaty, tłumaczenie)
@@ -1111,12 +1114,12 @@ def analyze(inp: str, opt: Options, log: Log = print) -> Path:
     (out / "transkrypcja.srt").write_text(_srt(tr.segments), encoding="utf-8")
     for lang, tdata in translations.items():           # napisy w innych językach (pusta linia = brak tłumaczenia)
         (out / f"transkrypcja.{lang}.srt").write_text(_srt(tdata["segmenty"]), encoding="utf-8")
-    (out / "raport.md").write_text(_report_md(result), encoding="utf-8")
-    try:                                         # 0.13.1: „Raport z filmu” — dla człowieka i dla innego modelu (note.llm_text)
-        from .note import llm_text
-        (out / "raport_z_filmu.md").write_text(llm_text(result), encoding="utf-8")
+    (out / "raport_techniczny.md").write_text(_report_md(result), encoding="utf-8")
+    try:                                         # 0.17.0: raport.md + raport.html na wierzchu (wszystko, kroki na końcu)
+        from .report import write_reports
+        write_reports(result, out.parent, out, getattr(src, "thumbnail", None))
     except Exception as e:
-        log(f"        ! plik dla LLM: {type(e).__name__}: {str(e)[:100]}")
+        log(f"        ! raport: {type(e).__name__}: {str(e)[:100]}")
     (out / "przebieg.log").write_text("\n".join(trail) + "\n", encoding="utf-8")
     try:                                         # nauka prognozy czasu na tym komputerze (vidsum/eta.py)
         from . import eta

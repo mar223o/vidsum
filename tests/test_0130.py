@@ -125,8 +125,8 @@ def test_gui_writes_and_serves_llm_file(server):
     _, job = req(base, "/api/link", data=json.dumps({"zrodlo": str(DATA / "bez_audio.mp4")}).encode(), method="POST")
     assert wait_done(base, job["id"])["status"] == "gotowe"
     out = app.worker.jobs[job["id"]].out
-    assert (out / "raport_z_filmu.md").is_file()
-    (out / "raport_z_filmu.md").unlink()               # jak w analizie sprzed 0.13.1
+    assert out.name == "techniczne" and (out.parent / "raport.md").is_file()   # 0.17.0: raport na wierzchu
+    (out.parent / "raport.md").unlink()                # endpoint i tak składa raport z analiza.json
     st, a = req(base, f"/api/zadania/{job['id']}/notatka")
     st2, b = req(base, f"/api/zadania/{job['id']}/dla_llm")
     assert st == st2 == 200 and a == b and a.decode("utf-8").startswith("# Raport z filmu: ")
@@ -134,8 +134,8 @@ def test_gui_writes_and_serves_llm_file(server):
 
 def test_index_has_llm_button_flashcards_and_map_facts():
     html = (Path(__file__).parents[1] / "vidsum" / "web" / "index.html").read_text(encoding="utf-8")
-    for k in ('rep:"Raport z filmu"', 'copy:"Prompt do streszczenia"', 'download="raport_z_filmu.md"',
-              'download="prompt_do_streszczenia.md"', 'details class="dd"', "function flashcards(d)", 'tl.push(["cards"', 'data-a="cards_copy"',
+    for k in ('rep:"Raport z filmu"', 'copy:"Prompt do streszczenia"', 'download="raport.md"',
+              'download="prompt_dla_claude.md"', 'details class="dd"', "function flashcards(d)", 'tl.push(["cards"', 'data-a="cards_copy"',
               "co_masz_zrobic?.fakty) || []).filter(f => f.t >= ch.start"):
         assert k in html, k
     assert html.count("t_cards:") == 2 and html.count("dd_copy:") == 2 and "Kopiuj notatkę" not in html
@@ -180,7 +180,7 @@ def test_mode_transcript_only_no_summary_no_vision(tmp_path, monkeypatch):
     assert r["ustawienia"]["tryb"] == "transkrypcja" and r["ustawienia"]["obraz"] == "brak"
     assert r["transkrypcja"]["segmenty"] and not (r.get("streszczenie") or {}).get("dane")
     assert any("Sama transkrypcja" in x for x in logs)
-    assert (out / "transkrypcja.srt").is_file() and (out / "raport_z_filmu.md").is_file()
+    assert (out / "transkrypcja.srt").is_file() and (out.parent / "raport.md").is_file() and (out.parent / "raport.html").is_file()
 
 
 def test_mode_transcript_in_ui_and_eta():

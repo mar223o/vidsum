@@ -102,8 +102,13 @@ def test_upload_polish_name_and_results(server):
     assert r["zrodlo"]["plik"] == name and r["kadry"]
     st, img = req(base, f"/api/zadania/{job['id']}/plik/" + urllib.parse.quote(r["kadry"][0]["file"]))
     assert st == 200 and img[:2] == b"\xff\xd8"          # JPEG
-    st, prompt = req(base, f"/api/zadania/{job['id']}/plik/prompt_dla_claude.md")
-    assert "OŚ CZASU" in prompt.decode("utf-8")
+    with pytest.raises(urllib.error.HTTPError) as e:     # 0.17.0: pliku promptu nie ma, dopóki ktoś go nie chce
+        req(base, f"/api/zadania/{job['id']}/plik/prompt_dla_claude.md")
+    assert e.value.code == 404
+    st, prompt = req(base, f"/api/zadania/{job['id']}/prompt")
+    assert st == 200 and "OŚ CZASU" in prompt.decode("utf-8")
+    st, again = req(base, f"/api/zadania/{job['id']}/plik/prompt_dla_claude.md")
+    assert st == 200 and again == prompt                 # …a po kliknięciu leży w folderze „techniczne”
     # przesłana kopia filmu jest sprzątana po analizie
     assert not any((Path(os.environ["LOCALAPPDATA"]) / "Vidsumly" / "wyslane").glob("*/*.mp4"))
 
