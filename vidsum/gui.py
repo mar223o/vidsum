@@ -158,8 +158,9 @@ class Worker:
     0.11.0: kolejność, usuwanie, pauza/wznowienie, ponawianie, bez dubli, zapis do kolejka.json
     (po ponownym uruchomieniu kolejka wraca wstrzymana — wznawiasz ją sam)."""
 
-    def __init__(self, state_file: Path | None = None, make_options=None, after=None):
+    def __init__(self, state_file: Path | None = None, make_options=None, after=None, on_end=None):
         self.after = after                                  # po udanej analizie (np. tłumaczenie wyniku)
+        self.on_end = on_end                                # 0.16.0: po każdym zakończonym zadaniu (gotowe / błąd) — powiadomienia
         self.jobs: dict[str, Job] = {}
         self.pending: list[Job] = []
         self.current: Job | None = None
@@ -358,6 +359,16 @@ class Worker:
                         self._save()
                 if job.upload and job.status == "gotowe":
                     shutil.rmtree(job.upload.parent, ignore_errors=True)
+                if self.on_end and job.status in ("gotowe", "blad"):
+                    try:
+                        self.on_end(job)
+                    except Exception:
+                        traceback.print_exc()
+
+    def idle(self) -> bool:
+        """Nic nie trwa i nic nie czeka (0.16.0: powiadomienie „po ostatnim filmie z kolejki”)."""
+        with self.cv:
+            return self.current is None and not self.pending
 
 
 def _source_key(src: str) -> str:
@@ -382,7 +393,9 @@ class App:
         self.settings = self._load_settings()
         self.translations: dict = {}          # (id zadania, język) → {"stan", "postep", "error"} — tłumaczenie całości
         self._tr_lock = threading.Lock()
-        self.worker = Worker(app_dir() / "kolejka.json", self.options, self.after_analysis)
+        self.notices: list[dict] = []                     # 0.16.0: wysłane powiadomienia (do testów i diagnostyki)
+        self._done_batch: list[dict] = []
+        self.worker = Worker(app_dir() / "kolejka.json", self.options, self.after_analysis, self.job_ended)
         self.cleanup_uploads()
         self.scan_library()
 
@@ -476,7 +489,10 @@ class App:
              # 0.14.0: tryb aplikacji (analiza / konwersja), format konwersji, folder konwersji („” = <wyniki>\Konwersje),
              # sprawdzanie aktualizacji przy starcie
              "tryb_aplikacji": "analiza", "format_konwersji": "mp4", "folder_konwersji": "", "sprawdzaj_aktualizacje": True,
-             "silnik": "lokalny", "dzwieki": True}       # 0.15.1: mini dźwięki w interfejsie
+             "silnik": "lokalny", "dzwieki": True,       # 0.15.1: mini dźwięki w interfejsie
+             # 0.16.0: trzy tryby na stronie głównej (analiza / transkrypcja / pobierz) pamiętają swoją opcję osobno;
+             # powiadomienia Windows: po każdym filmie / po ostatnim z kolejki / wyłączone
+             "tryb_an": "pelna", "tryb_tr": "mowa", "powiadomienia": "kazdy"}
         try:
             saved = json.loads(self.settings_file.read_text(encoding="utf-8"))
             if saved.get("wersja_ustawien", 0) < 2 and saved.get("whisper") == "small":
@@ -492,6 +508,33 @@ class App:
         self.settings.update({k: v for k, v in new.items() if k in allowed})
         self.settings_file.write_text(json.dumps(self.settings, ensure_ascii=False, indent=2), encoding="utf-8")
         return self.settings
+
+    MODE_NAMES = {"pelna": "Analiza pełna", "szybki": "Analiza szybka", "mowa": "Transkrypcja z omówieniem",
+                  "transkrypcja": "Sama transkrypcja"}
+
+    def job_ended(self, job) -> None:
+        """0.16.0: powiadomienie Windows po zakończeniu filmu — zależnie od ustawienia „powiadomienia”:
+        „kazdy” — po każdym filmie; „ostatni” — dopiero gdy kolejka się opróżni (jedno zbiorcze); inne — nic."""
+        mode = self.settings.get("powiadomienia", "kazdy")
+        if mode not in ("kazdy", "ostatni"):
+            self._done_batch = []
+            return
+        d = job.to_dict()
+        conv = d.get("konwersja") or {}
+        title = conv.get("plik") or (d.get("card") or {}).get("tytul") or d.get("tytul_filmu") or job.label
+        what = (f"Pobrano {str((job.conv or {}).get('format', '')).upper()}" if job.conv
+                else self.MODE_NAMES.get(getattr(job.opt, "mode", "pelna"), "Analiza"))
+        err = re.sub(r"^\w+(Error|Exception):\s*", "", job.error or "")
+        self._done_batch.append({"tytul": title, "ok": job.status == "gotowe", "tryb": what, "blad": err})
+        if mode == "ostatni" and not self.worker.idle():
+            return
+        batch, self._done_batch = (self._done_batch if mode == "ostatni" else self._done_batch[-1:]), []
+        from . import notify
+        msg = notify.message(batch)
+        if not msg:
+            return
+        self.notices.append({"tytul": msg[0], "tresc": msg[1], "czas": time.time()})
+        threading.Thread(target=notify.toast, args=msg, daemon=True).start()
 
     def uses_claude(self) -> bool:
         """0.14.0: silnik „Claude” (dla osób z subskrypcją Pro/Max — przez Claude Code) albo samo streszczenie Claude'em."""

@@ -78,8 +78,7 @@ def test_home_queue_settings_and_language(appsrv, width):
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
         page.screenshot(path=str(shots / f"start_{width}.png"), full_page=True)
         # 0.11.5: tryb wstępnego streszczenia wybiera się przy linku (nie w Ustawieniach) i zapamiętuje
-        assert not page.is_visible("#pvmode")                     # 0.15.0: tryby w okienku „Opcje”
-        page.click("#optbtn")
+        assert page.is_visible("#pvmode")                         # 0.16.0: widoczne w polu przy „Analiza → Pełna”
         page.click('#pvmode [data-pv="zawsze"]')
         page.wait_for_function("document.querySelector('#pvmode [data-pv=\"zawsze\"]').classList.contains('on')")
         page.wait_for_function("document.querySelector('#pvhint').innerText.includes('1:42')")

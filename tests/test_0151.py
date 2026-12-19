@@ -60,8 +60,8 @@ def test_ui_sounds_on_events_and_switch_off(ui):
     pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.goto(base + "/?t=tok#/")
     pg.wait_for_selector("#queue .qi.now")
-    pg.click("#kind [data-kind=mp4]")                                   # kliknięcie przełącznika → „tap”
-    pg.click("#kind [data-kind=analiza]")
+    pg.click('.mcard[data-kind="dl"] [data-opt="mp4"]')                 # kliknięcie opcji trybu → „tap”
+    pg.click('.mcard[data-kind="an"] .mhead')
     assert pg.evaluate("window.__sfx").count("tap") == 2
     run.status = "blad"                                                  # zmiana stanu zadania → dźwięk błędu
     pg.evaluate("poll()")
@@ -105,13 +105,13 @@ def test_ui_alive_logo_and_typing_hint(ui):
     assert rm.get_attribute("#links", "placeholder") == "Wklej link z YouTube…"
 
 
-def test_ui_options_popover_animates_and_done_moves_to_recent(ui):
+def test_ui_staged_file_animates_and_done_moves_to_recent(ui):
     base, app, b, run = ui
     pg = b.new_page(viewport={"width": 1280, "height": 900})
     pg.goto(base + "/?t=tok#/")
     pg.wait_for_selector("#queue .qi.now")
-    pg.click("#optbtn")
-    assert pg.evaluate("getComputedStyle(document.querySelector('#optpop')).animationName") == "vsPop"
+    pg.set_input_files("#pick", files=[{"name": "a.mp4", "mimeType": "video/mp4", "buffer": b"x" * 10}])
+    assert pg.evaluate("getComputedStyle(document.querySelector('#staged li')).animationName") == "vsIn"
     pg.wait_for_timeout(1600)                                            # po starcie nowe wiersze dostają animację
     run.status = "gotowe"
     pg.evaluate("poll()")

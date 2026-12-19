@@ -110,24 +110,16 @@ def test_ui_home_command_layout(ui):
     # tytuł filmu w kolejce zamiast linku; gotowe analizy nie dublują się w kolejce
     assert "Martwy ciąg — technika" in pg.inner_text("#queue .qi.now")
     assert pg.locator("#queue .qi").count() == 1
-    # „Ostatnie”: zwinięte, po rozwinięciu najnowsza analiza na górze, link do wyniku
-    assert "Ostatnie" in pg.inner_text("#ostatnie") and not pg.locator("#ostatnie .ri").count()
-    pg.click("#recentt")
+    # „Ostatnie”: 0.16.0 — domyślnie rozwinięte (prawa kolumna), najnowsza analiza na górze, link do wyniku
+    assert "Ostatnie" in pg.inner_text("#ostatnie") and pg.locator("#ostatnie .ri").count() == 2
     titles = pg.locator("#ostatnie .rt").all_inner_texts()
     assert titles == ["Push day", "Idealne frytki"]
     assert pg.locator("#ostatnie .ri").first.get_attribute("href").startswith("#/wynik/")
-    # opcje analizy schowane; otwierają się przyciskiem, zamykają Esc i kliknięciem obok
-    assert not pg.is_visible("#optpop") and pg.inner_text("#optlbl") == "Pełna"
-    pg.click("#optbtn")
-    assert pg.is_visible("#amode") and pg.get_attribute("#optbtn", "aria-expanded") == "true"
-    pg.click('#amode [data-mode="mowa"]')
-    pg.wait_for_function("document.querySelector('#optlbl').innerText === 'Tylko mowa'")
+    # 0.16.0: tryb przez karty (zastąpiły okienko „Opcje”); transkrypcja z omówieniem = dawny tryb „mowa”
+    assert pg.inner_text("#go") == "Analizuj" and pg.is_visible("#pvrow")
+    pg.click('.mcard[data-kind="tr"] [data-opt="mowa"]')
+    pg.wait_for_function("document.querySelector('#go').innerText === 'Transkrybuj i omów'")
     assert not pg.is_visible("#pvrow")                              # wstępne streszczenie tylko przy pełnej
-    pg.keyboard.press("Escape")
-    assert not pg.is_visible("#optpop")
-    pg.click("#optbtn")
-    pg.mouse.click(20, 860)                                         # kliknięcie obok okienka
-    assert not pg.is_visible("#optpop")
     # jeden wskaźnik stanu zamiast trzech chipów
     assert pg.locator("#chips .chip").count() == 1 and pg.inner_text("#chips") == "Gotowy"
     assert not pg.locator(".lang").count()

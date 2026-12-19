@@ -189,4 +189,4 @@ def test_mode_transcript_in_ui_and_eta():
     assert "transkrypcja" in MODES and normalize_mode("transkrypcja") == "transkrypcja"
     assert eta.predict(None, "transkrypcja", 600)["razem_s"] < eta.predict(None, "mowa", 600)["razem_s"]
     html = (Path(__file__).parents[1] / "vidsum" / "web" / "index.html").read_text(encoding="utf-8")
-    assert 'data-mode="transkrypcja"' in html and html.count("mode_hint_transkrypcja:") == 2
+    assert '["transkrypcja","o_tr_only"]' in html and html.count("mode_hint_transkrypcja:") == 2

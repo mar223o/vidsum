@@ -649,7 +649,8 @@ def test_gui_mode_per_video_status_and_eta(tmp_path, monkeypatch):
 
 def test_index_has_mode_switch_and_eta_texts():
     html = (Path(__file__).parents[1] / "vidsum" / "web" / "index.html").read_text(encoding="utf-8")
-    for needle in ('id="amode"', 'data-mode="pelna"', 'data-mode="szybki"', 'data-mode="mowa"', "X-Mode", "tryb: aMode()",
+    # 0.16.0: tryby jako karty (Analiza: szybki/pelna, Transkrypcja: transkrypcja/mowa) zamiast przełącznika #amode
+    for needle in ('id="kinds"', '["pelna","o_full"]', '["szybki","o_fast"]', '["mowa","o_tr_talk"]', "X-Mode", "tryb: aMode()",
                    "mode_hint_szybki", "eta_left", "streszczenie_mowa", "qcHtml(r.kontrola)", 't("shown")'):
         assert needle in html, needle
     for lang_block in html.split("const I18N = {")[1].split("\n };")[0].split("\n en:"):

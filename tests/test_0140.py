@@ -297,18 +297,24 @@ def test_ui_update_banner_and_later(ui):
 def test_ui_conversion_mode(ui, tmp_path):
     base, app, pg = ui
     pg.goto(base + "/?t=tok#/")
-    pg.wait_for_selector("#kind")
-    # 0.15.0: jeden przełącznik Analiza / MP4 / MP3 nad polem; tryby analizy w okienku „Opcje”
-    assert pg.is_visible("#optbtn") and not pg.is_visible("#convfoot")
-    assert pg.locator("#kind button").all_inner_texts() == ["Analiza", "MP4", "MP3"]
-    pg.click("#kind [data-kind=mp4]")
-    assert not pg.is_visible("#optbtn") and pg.is_visible("#convfoot")
+    pg.wait_for_selector("#kinds")
+    # 0.16.0: trzy karty trybów (Analiza / Transkrypcja / Pobierz), opcje w karcie
+    assert pg.locator("#kinds .mhead b").all_inner_texts() == ["Analiza", "Transkrypcja", "Pobierz"]
+    assert not pg.is_visible("#convfoot") and pg.is_visible("#pvrow")
+    pg.click('.mcard[data-kind="dl"] [data-opt="mp4"]')
+    assert pg.is_visible("#convfoot") and not pg.is_visible("#pvrow")
     assert pg.inner_text("#go") == "Pobierz MP4" and "Konwersje" in pg.inner_text("#convdir")
-    pg.click("#kind [data-kind=mp3]")
+    pg.click('.mcard[data-kind="dl"] [data-opt="mp3"]')
     assert pg.inner_text("#go") == "Pobierz MP3" and "MP3" in pg.inner_text("#cmdhint")
     pg.wait_for_timeout(300)
     assert app.settings["tryb_aplikacji"] == "konwersja" and app.settings["format_konwersji"] == "mp3"
     pg.set_input_files("#pick", str(FILM))
+    # 0.16.0: wybrany plik tylko czeka na liście — nic nie rusza przed kliknięciem
+    pg.wait_for_selector("#staged .sn")
+    assert pg.inner_text("#staged .sn") == FILM.name
+    pg.wait_for_timeout(700)
+    assert not app.worker.jobs, "plik wysłany bez kliknięcia"
+    pg.click("#go")
     pg.wait_for_selector("#queue .qi.gotowe", timeout=60000)
     row = pg.locator("#queue .qi.gotowe").inner_text()
     assert "MP3" in row and "przepis żółć test.mp3" in row and "Pokaż w folderze" in row
@@ -319,10 +325,10 @@ def test_ui_conversion_mode(ui, tmp_path):
     pg.wait_for_selector(".empty")                                           # konwersja nie trafia do Biblioteki
     pg.goto(base + "/?t=tok#/")
     pg.reload()
-    pg.wait_for_selector("#kind")
-    assert pg.locator("#kind [data-kind=mp3]").get_attribute("class") == "on"   # tryb zapamiętany
-    pg.click("#kind [data-kind=analiza]")
-    assert pg.inner_text("#go") == "Analizuj" and pg.is_visible("#optbtn")
+    pg.wait_for_selector("#kinds")
+    assert pg.locator('.mcard[data-kind="dl"] [data-opt="mp3"]').get_attribute("class") == "on"   # tryb zapamiętany
+    pg.click('.mcard[data-kind="an"] .mhead')
+    assert pg.inner_text("#go") == "Analizuj" and pg.is_visible("#pvrow")
 
 
 # ---------------------------------------------------------------- silnik Claude (Claude Code, subskrypcja)
