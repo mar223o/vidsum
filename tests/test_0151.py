@@ -69,8 +69,10 @@ def test_ui_sounds_on_events_and_switch_off(ui):
     run.status = "gotowe"
     pg.evaluate("poll()")
     pg.wait_for_function("(window.__sfx || []).includes('done')")
-    # wyłącznik w Ustawieniach → Interfejs
+    # wyłącznik w Ustawieniach → Powiadomienia (0.16.1: osobna zakładka)
     pg.click('nav a[data-nav="set"]')
+    pg.click('.setnav [data-sec="notif"]')
+    pg.evaluate("window.__sfx = []")
     pg.select_option("#s_dzwieki", "false")
     pg.wait_for_timeout(300)
     assert app.settings["dzwieki"] is False

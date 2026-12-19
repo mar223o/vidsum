@@ -171,7 +171,7 @@ def test_ui_files_wait_until_click(ui):
 def test_ui_notification_setting(ui):
     base, app, pg, errors = ui
     pg.goto(base + "/?t=tok#/ustawienia")
-    pg.click('.setnav [data-sec="ui"]')
+    pg.click('.setnav [data-sec="notif"]')                              # 0.16.1: osobna zakładka
     assert pg.locator("#s_powiadomienia option").all_inner_texts() == ["Po każdym filmie", "Po ostatnim filmie z kolejki", "Wyłączone"]
     pg.select_option("#s_powiadomienia", "ostatni")
     assert _wait(lambda: app.settings["powiadomienia"] == "ostatni")

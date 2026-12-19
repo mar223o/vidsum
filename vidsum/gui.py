@@ -492,7 +492,9 @@ class App:
              "silnik": "lokalny", "dzwieki": True,       # 0.15.1: mini dźwięki w interfejsie
              # 0.16.0: trzy tryby na stronie głównej (analiza / transkrypcja / pobierz) pamiętają swoją opcję osobno;
              # powiadomienia Windows: po każdym filmie / po ostatnim z kolejki / wyłączone
-             "tryb_an": "pelna", "tryb_tr": "mowa", "powiadomienia": "kazdy"}
+             "tryb_an": "pelna", "tryb_tr": "mowa", "powiadomienia": "kazdy",
+             # 0.16.1: sprawdzanie aktualizacji także w trakcie pracy (bez ponownego uruchamiania) i powiadomienie Windows o nowej wersji
+             "aktualizacje_w_trakcie": True, "powiadom_aktualizacja": True}
         try:
             saved = json.loads(self.settings_file.read_text(encoding="utf-8"))
             if saved.get("wersja_ustawien", 0) < 2 and saved.get("whisper") == "small":
@@ -535,6 +537,19 @@ class App:
             return
         self.notices.append({"tytul": msg[0], "tresc": msg[1], "czas": time.time()})
         threading.Thread(target=notify.toast, args=msg, daemon=True).start()
+
+    def update_found(self, info: dict) -> None:
+        """0.16.1: nowa wersja znaleziona → raz na wersję powiadomienie Windows (gdy włączone w ustawieniach)."""
+        ver = info.get("najnowsza")
+        if not (info.get("jest_nowsza") and ver) or ver == getattr(self, "update_notified", None):
+            return
+        self.update_notified = ver
+        if not self.settings.get("powiadom_aktualizacja", True) or self.settings.get("powiadomienia") == "wylaczone":
+            return
+        from . import notify
+        title, body = f"Nowa wersja Vidsumly: {ver}", "Kliknij „Zaktualizuj teraz” na stronie głównej programu."
+        self.notices.append({"tytul": title, "tresc": body, "czas": time.time()})
+        threading.Thread(target=notify.toast, args=(title, body), daemon=True).start()
 
     def uses_claude(self) -> bool:
         """0.14.0: silnik „Claude” (dla osób z subskrypcją Pro/Max — przez Claude Code) albo samo streszczenie Claude'em."""
@@ -932,11 +947,19 @@ def make_handler(app: App):
                 auto = bool(qs.get("auto"))
                 if auto and not app.settings.get("sprawdzaj_aktualizacje", True):
                     return self._json({"wylaczone": True})
-                fresh = getattr(app, "update_at", 0) and time.time() - app.update_at < 6 * 3600
+                # 0.16.1: ?wiek=<s> — sprawdzanie w trakcie pracy (strona pyta co 10 min, GitHub najwyżej co godzinę)
+                if auto and qs.get("wiek") and not app.settings.get("aktualizacje_w_trakcie", True):
+                    return self._json({"wylaczone": True})
+                try:
+                    max_age = min(6 * 3600, max(600, int(qs.get("wiek", [6 * 3600])[0])))
+                except ValueError:
+                    max_age = 6 * 3600
+                fresh = getattr(app, "update_at", 0) and time.time() - app.update_at < max_age
                 if not (auto and fresh and getattr(app, "update_info", None)):
                     try:
                         app.update_info = check()
                         app.update_at = time.time()
+                        app.update_found(app.update_info)
                     except (UpdateError, OSError, ValueError) as e:
                         return self._json({"error": str(e)[:300]}, 400 if not auto else 200)
                 return self._json({k: v for k, v in app.update_info.items() if not k.startswith("_")})
