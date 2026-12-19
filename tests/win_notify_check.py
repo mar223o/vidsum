@@ -13,4 +13,14 @@ title, body = notify.message([{"tytul": 'Test "żółć" <&>', "ok": True, "tryb
 ok = notify.toast(title, body)
 print("powiadomienie:", ok)
 assert ok, "PowerShell nie pokazał powiadomienia (Windows.UI.Notifications)"
+import time  # noqa: E402
+t0 = time.time()
+print("ciepły PowerShell gotowy:", notify.warm_up(), f"({time.time() - t0:.1f} s)")
+for i in range(2):
+    t0 = time.time()
+    ok = notify.toast(f"Ciepłe powiadomienie {i + 1}", "Vidsumly 0.17.1")
+    dt = time.time() - t0
+    print(f"ciepłe powiadomienie {i + 1}: {ok}, {dt:.2f} s")
+    assert ok and dt < 1.0, "ciepłe powiadomienie powinno być natychmiast"
+assert notify._warm.proc is not None and notify._warm.proc.poll() is None, "ciepły PowerShell nie działa"
 print("powiadomienia: ok")

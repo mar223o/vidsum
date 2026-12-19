@@ -1333,18 +1333,21 @@ async function loadUpdBar(){
   if (!updAutoAsked) { updAutoAsked = true; try { updAuto = await api("/api/aktualizacja?auto=1"); } catch { updAuto = null; } }
   renderUpdBar();
 }
-/* 0.16.1: sprawdzanie w trakcie pracy — co 10 min pytamy program (GitHub najwyżej co godzinę, ?wiek=3600);
+/* 0.16.1: sprawdzanie w trakcie pracy — 0.17.1: co 5 min pytamy program (GitHub najwyżej co 5 min, ?wiek=300);
    nowa wersja → pasek na stronie głównej + jednorazowa informacja na dole ekranu, bez ponownego uruchamiania */
 let updToasted = "";
 async function checkUpdatesNow(){
   if (settings?.sprawdzaj_aktualizacje === false || settings?.aktualizacje_w_trakcie === false) return;
-  let u; try { u = await api("/api/aktualizacja?auto=1&wiek=3600"); } catch { return; }
+  let u; try { u = await api("/api/aktualizacja?auto=1&wiek=300"); } catch { return; }
   if (!u || u.error || u.wylaczone) return;
   updAuto = u; updAutoAsked = true; renderUpdBar();
   let skip = ""; try { skip = localStorage.getItem("vs_upd_skip") || ""; } catch {}
   if (u.jest_nowsza && u.rodzaj && u.najnowsza !== skip && u.najnowsza !== updToasted) { updToasted = u.najnowsza; toast(t("upd_found", u.najnowsza)); }
 }
-setInterval(checkUpdatesNow, 10 * 60 * 1000);
+setInterval(checkUpdatesNow, 5 * 60 * 1000);
+/* 0.17.1: także po powrocie do okna (program mógł być zminimalizowany) — GitHub i tak najwyżej co 5 min */
+window.addEventListener("focus", checkUpdatesNow);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdatesNow(); });
 function renderUpdBar(){
   const el = $("#updbar"), u = updAuto; if (!el) return;
   let skip = ""; try { skip = localStorage.getItem("vs_upd_skip") || ""; } catch {}

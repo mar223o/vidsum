@@ -10,9 +10,12 @@ tytuł filmu z cudzysłowami albo znakami specjalnymi niczego nie zepsuje.
 """
 from __future__ import annotations
 
+import base64
 import os
+import queue
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -43,13 +46,110 @@ def registered() -> bool:
     return (appdata / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Vidsumly" / "Vidsumly.lnk").is_file()
 
 
+# 0.17.1: „ciepły” PowerShell — uruchamiany raz (przy starcie programu), czeka na powiadomienia na wejściu.
+# Zimny start PowerShella + ładowanie Windows.UI.Notifications to 1–3 s, przez co powiadomienie przychodziło
+# wyraźnie po dźwięku z programu. Jedna linia na powiadomienie: base64(AUMID) spacja base64(XML), odpowiedź ok/blad.
+WARM_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null
+[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null
+[Console]::Out.WriteLine('gotowe'); [Console]::Out.Flush()
+while ($null -ne ($l = [Console]::In.ReadLine())) {
+  try {
+    $p = $l.Split(' ')
+    $app = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($p[0]))
+    $x = New-Object Windows.Data.Xml.Dom.XmlDocument
+    $x.LoadXml([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($p[1])))
+    $t = New-Object Windows.UI.Notifications.ToastNotification $x
+    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show($t)
+    [Console]::Out.WriteLine('ok')
+  } catch { [Console]::Out.WriteLine('blad') }
+  [Console]::Out.Flush()
+}
+"""
+
+
+class _Warm:
+    def __init__(self):
+        self.proc = None
+        self.lines: "queue.Queue[str]" = queue.Queue()
+        self.lock = threading.Lock()
+
+    def _read(self, proc):
+        for raw in proc.stdout:
+            self.lines.put(raw.decode("ascii", "replace").strip())
+        self.lines.put("")                                   # koniec procesu
+
+    def _start(self, timeout: float) -> bool:
+        if self.proc and self.proc.poll() is None:
+            return True
+        self.lines = queue.Queue()
+        self.proc = subprocess.Popen(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+             "-WindowStyle", "Hidden", "-Command", WARM_SCRIPT],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
+        try:
+            ok = self.lines.get(timeout=timeout) == "gotowe"
+        except queue.Empty:
+            ok = False
+        if not ok:
+            self.stop()
+        return ok
+
+    def start(self, timeout: float = 30) -> bool:
+        with self.lock:
+            try:
+                return self._start(timeout)
+            except OSError:
+                return False
+
+    def show(self, app: str, xml: str, timeout: float = 10) -> bool | None:
+        """True/False — odpowiedź ciepłego PowerShella; None — nie działa (wtedy zwykły, zimny start)."""
+        with self.lock:
+            try:
+                if not self._start(30):
+                    return None
+                line = (base64.b64encode(app.encode()).decode() + " " + base64.b64encode(xml.encode()).decode() + "\n")
+                self.proc.stdin.write(line.encode("ascii"))
+                self.proc.stdin.flush()
+                ans = self.lines.get(timeout=timeout)
+            except (OSError, ValueError, queue.Empty):
+                self.stop()
+                return None
+            if ans not in ("ok", "blad"):
+                self.stop()
+                return None
+            return ans == "ok"
+
+    def stop(self):
+        p, self.proc = self.proc, None
+        if p:
+            try:
+                p.kill()
+            except OSError:
+                pass
+
+
+_warm = _Warm()
+
+
+def warm_up() -> bool:
+    """Uruchamia ciepły PowerShell zawczasu (program wywołuje to w tle przy starcie). Poza Windows: False."""
+    return sys.platform == "win32" and _warm.start()
+
+
 def toast(title: str, body: str, timeout: float = 20) -> bool:
-    """Pokazuje powiadomienie. Zwraca True, gdy PowerShell zakończył się bez błędu (Windows mógł je i tak ukryć,
+    """Pokazuje powiadomienie. Zwraca True, gdy PowerShell nie zgłosił błędu (Windows mógł je i tak ukryć,
     np. w trybie „Nie przeszkadzać”). Poza Windows nic nie robi i zwraca False."""
     if sys.platform != "win32":
         return False
-    env = dict(os.environ, VS_TOAST_XML=toast_xml(title, body),
-               VS_TOAST_APP=AUMID if registered() else POWERSHELL_AUMID)
+    app = AUMID if registered() else POWERSHELL_AUMID
+    warm = _warm.show(app, toast_xml(title, body))
+    if warm is not None:
+        return warm
+    env = dict(os.environ, VS_TOAST_XML=toast_xml(title, body), VS_TOAST_APP=app)
     try:
         r = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                             "-WindowStyle", "Hidden", "-Command", SCRIPT],

@@ -404,6 +404,9 @@ class App:
         self.worker = Worker(app_dir() / "kolejka.json", self.options, self.after_analysis, self.job_ended)
         self.cleanup_uploads()
         self.scan_library()
+        if sys.platform == "win32" and self.settings.get("powiadomienia", "kazdy") != "wylaczone":
+            from . import notify                          # 0.17.1: PowerShell gotowy zawczasu → powiadomienie bez opóźnienia
+            threading.Thread(target=notify.warm_up, daemon=True).start()
 
     def cleanup_uploads(self, max_age_s: float = 24 * 3600) -> int:
         """Wysłane filmy, których nie ma już w kolejce (np. po błędzie, który nie został ponowiony), starsze niż doba —
@@ -989,11 +992,11 @@ def make_handler(app: App):
                 auto = bool(qs.get("auto"))
                 if auto and not app.settings.get("sprawdzaj_aktualizacje", True):
                     return self._json({"wylaczone": True})
-                # 0.16.1: ?wiek=<s> — sprawdzanie w trakcie pracy (strona pyta co 10 min, GitHub najwyżej co godzinę)
+                # 0.16.1: ?wiek=<s> — sprawdzanie w trakcie pracy; 0.17.1: strona pyta co 5 min i po powrocie do okna, GitHub najwyżej co 5 min
                 if auto and qs.get("wiek") and not app.settings.get("aktualizacje_w_trakcie", True):
                     return self._json({"wylaczone": True})
                 try:
-                    max_age = min(6 * 3600, max(600, int(qs.get("wiek", [6 * 3600])[0])))
+                    max_age = min(6 * 3600, max(120, int(qs.get("wiek", [6 * 3600])[0])))
                 except ValueError:
                     max_age = 6 * 3600
                 fresh = getattr(app, "update_at", 0) and time.time() - app.update_at < max_age
