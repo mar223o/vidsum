@@ -563,7 +563,7 @@ class App:
         if not txt:
             return None
         try:
-            f.write_text(txt, encoding="utf-8")
+            f.write_bytes(txt.encode("utf-8"))           # bajt w bajt jak tekst (bez \r\n na Windows)
         except OSError:
             pass
         return txt
