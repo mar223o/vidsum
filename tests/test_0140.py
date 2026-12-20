@@ -299,7 +299,7 @@ def test_ui_conversion_mode(ui, tmp_path):
     pg.goto(base + "/?t=tok#/")
     pg.wait_for_selector("#kinds")
     # 0.16.0: trzy karty trybów (Analiza / Transkrypcja / Pobierz), opcje w karcie
-    assert pg.locator("#kinds .mhead b").all_inner_texts() == ["Analiza", "Transkrypcja", "Pobierz"]
+    assert pg.locator("#kinds .mhead b").all_inner_texts() == ["Analiza", "Transkrypcja", "Pobierz", "Strona"]   # 0.17.3: czwarty kafelek
     assert not pg.is_visible("#convfoot") and pg.is_visible("#pvrow")
     pg.click('.mcard[data-kind="dl"] [data-opt="mp4"]')
     assert pg.is_visible("#convfoot") and not pg.is_visible("#pvrow")

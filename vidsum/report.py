@@ -32,6 +32,13 @@ def _split(md: str) -> tuple[str, list[tuple[str, str]]]:
 
 
 def report_md(a: dict, files_note: bool = True) -> str:
+    if a.get("rodzaj_wyniku") == "strona":             # 0.17.3: streszczenie strony internetowej
+        from .webpage import page_md
+        return page_md(a, files_note)
+    return _video_md(a, files_note)
+
+
+def _video_md(a: dict, files_note: bool = True) -> str:
     head, secs = _split(llm_text(a))
     todo = [(t, b) for t, b in secs if t in TODO_SECTIONS]
     rest = [(t, b) for t, b in secs if t not in TODO_SECTIONS]
@@ -97,7 +104,8 @@ def _md_to_html(md: str) -> str:
             if lst != kind:
                 if lst:
                     out.append(f"</{lst}>")
-                out.append(f"<{kind}>")
+                start = int(m.group(1)) if m.group(1) else 1        # 0.17.3: numeracja ciągła po nagłówku sekcji
+                out.append(f'<ol start="{start}">' if kind == "ol" and start != 1 else f"<{kind}>")
                 lst = kind
             out.append(f"<li>{_inline(m.group(2))}</li>")
             continue
@@ -143,6 +151,9 @@ a{color:var(--acc)}code{font-family:Consolas,monospace;font-size:.92em}
 
 
 def report_html(a: dict, frames_prefix: str = "techniczne/", thumb: str | None = None, film: str | None = None) -> str:
+    if a.get("rodzaj_wyniku") == "strona":
+        from .webpage import page_html
+        return page_html(a, thumb)
     md = report_md(a, files_note=False)
     head, secs = _split(md)
     title_line, _, head_rest = head.partition("\n")

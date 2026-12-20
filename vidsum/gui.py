@@ -345,7 +345,7 @@ class Worker:
                 job.started = time.time()
                 job._eta = None
                 try:
-                    if not job.conv:
+                    if not job.conv and getattr(job.opt, "mode", "") != "strona":
                         job.start_tracking()
                 except Exception:
                     job.tracker = None
@@ -368,8 +368,21 @@ class Worker:
                     job.out = convert(job.source, job.conv["format"], Path(job.conv["folder"]),
                                       getattr(job.opt, "cookies_from_browser", None), log,
                                       lambda etap, frac, job=job: job.conv_state.update(etap=etap, frac=frac))
+                elif getattr(job.opt, "mode", "") == "strona":   # 0.17.3: streszczenie strony internetowej
+                    from .webpage import analyze_page
+                    job.out = analyze_page(job.source, job.opt, log)
                 else:
-                    job.out = analyze(job.source, job.opt, log)
+                    try:
+                        job.out = analyze(job.source, job.opt, log)
+                    except Exception as e:
+                        # 0.17.3: link, którego yt-dlp nie obsługuje (zwykła strona, np. przepis) → streszczenie strony
+                        from .webpage import analyze_page, is_page_link
+                        if not ("Unsupported URL" in str(e) and is_page_link(job.source)):
+                            raise
+                        log("  ↪ to nie film, tylko strona internetowa — streszczam stronę")
+                        job.tracker = None
+                        job.opt.mode = "strona"
+                        job.out = analyze_page(job.source, job.opt, log)
                 job.status = "gotowe"
                 with self.cv:
                     self.current = None                     # film gotowy — przy zamykaniu nie wraca do kolejki
@@ -563,7 +576,7 @@ class App:
         self.settings_file.write_text(json.dumps(self.settings, ensure_ascii=False, indent=2), encoding="utf-8")
         return self.settings
 
-    MODE_NAMES = {"pelna": "Analiza pełna", "szybki": "Analiza szybka", "mowa": "Transkrypcja z omówieniem",
+    MODE_NAMES = {"strona": "Streszczenie strony", "pelna": "Analiza pełna", "szybki": "Analiza szybka", "mowa": "Transkrypcja z omówieniem",
                   "transkrypcja": "Sama transkrypcja"}
 
     def job_ended(self, job) -> None:
@@ -1115,6 +1128,24 @@ def make_handler(app: App):
                 self.end_headers()
                 self.wfile.write(b)
                 return
+            m = re.fullmatch(r"/api/zadania/(\w+)/raport-strony", u.path)
+            if m:                                        # 0.17.3: raport strony do podglądu w programie (iframe)
+                p = self._job_file(m.group(1), "analiza.json")
+                if not p or not p.is_file():
+                    return self._json({"error": "nie znaleziono"}, 404)
+                import base64 as _b64
+                from .webpage import page_html
+                a = json.loads(p.read_text(encoding="utf-8"))
+                thumb = result_root(p.parent) / "miniatura.jpg"
+                data_uri = ("data:image/jpeg;base64," + _b64.b64encode(thumb.read_bytes()).decode()) if thumb.is_file() else None
+                b = page_html(a, data_uri).replace("<head>", '<head><base target="_blank">', 1).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(b)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(b)
+                return
             m = re.fullmatch(r"/api/zadania/(\w+)/(notatka|dla_llm)", u.path)
             if m:
                 # 0.13.1: notatka i plik dla LLM to jeden „Raport z filmu” — zawsze z analiza.json (też dla starszych analiz)
@@ -1278,6 +1309,13 @@ def make_handler(app: App):
                         job = app.conv_job(src, src, conv)
                     except ValueError as e:
                         return self._json({"error": str(e)}, 400)
+                elif str(b.get("tryb") or "") == "strona":    # 0.17.3: kafelek „Strona”
+                    from .webpage import is_page_link
+                    if not is_page_link(src):
+                        return self._json({"error": "To nie wygląda na link do strony (https://…)."}, 400)
+                    sett = {**app.job_settings(None), "tryb": "strona"}
+                    job = Job(secrets.token_hex(4), src, src, app.options(sett), None)
+                    job.settings = sett
                 else:
                     sett = app.job_settings(b.get("tryb_podgladu"), b.get("tryb"))
                     job = Job(secrets.token_hex(4), src, src, app.options(sett), None)

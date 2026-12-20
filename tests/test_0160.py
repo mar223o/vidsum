@@ -123,7 +123,7 @@ def test_ui_three_mode_cards_map_to_settings(ui):
     base, app, pg, errors = ui
     pg.goto(base + "/?t=tok#/")
     pg.wait_for_selector("#kinds")
-    assert pg.locator("#kinds .mhead b").all_inner_texts() == ["Analiza", "Transkrypcja", "Pobierz"]
+    assert pg.locator("#kinds .mhead b").all_inner_texts() == ["Analiza", "Transkrypcja", "Pobierz", "Strona"]   # 0.17.3: czwarty kafelek
     assert pg.locator(".mcard.on").get_attribute("data-kind") == "an" and pg.inner_text("#go") == "Analizuj"
     pg.click('.mcard[data-kind="an"] [data-opt="szybki"]')
     assert _wait(lambda: app.settings["tryb"] == "szybki" and app.settings["tryb_an"] == "szybki")
