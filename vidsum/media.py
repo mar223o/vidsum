@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .tools import find_tool, run
+from .tools import ToolError, find_tool, run
 
 
 @dataclass
@@ -239,10 +239,35 @@ def choose_frames(scores: list[tuple[float, float]], duration: float, plan: Samp
     return merged
 
 
+def video_stream_duration(path: Path) -> float | None:
+    """Długość samego obrazu (strumień wideo) — bywa krótsza niż plik, gdy dźwięk trwa dłużej (częste w rolkach)."""
+    r = run([find_tool("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration",
+             "-of", "csv=p=0", str(path)], check=False, timeout=60)
+    try:
+        return float(r.stdout_text.strip().splitlines()[0])  # type: ignore[attr-defined]
+    except (ValueError, IndexError):
+        return None
+
+
 def extract_frame(path: Path, t: float, out: Path, width: int = 768) -> Path:
-    run([find_tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{t:.3f}", "-i", str(path),
-         "-frames:v", "1", "-vf", f"scale='min({width},iw)':-2", "-q:v", "3", str(out)])
-    return out
+    """Jeden kadr do JPG. 0.17.3: gdy w chwili `t` nie ma już obrazu (dźwięk dłuższy niż wideo), ffmpeg nic nie
+    zapisuje — na Windows kończy się błędem -22, na Linuksie po cichu. Wtedy bierzemy ostatnią klatkę obrazu."""
+    def attempt(tt: float):
+        out.unlink(missing_ok=True)
+        r = run([find_tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{tt:.3f}", "-i", str(path),
+                 "-frames:v", "1", "-vf", f"scale='min({width},iw)':-2", "-q:v", "3", str(out)], check=False)
+        return out.is_file() and out.stat().st_size > 0, r
+
+    ok, r = attempt(t)
+    if ok:
+        return out
+    vd = video_stream_duration(path)
+    later = [x for x in ([vd - 0.2, vd - 1.0] if vd else []) + [t - 1.0, t / 2, 0.0] if 0 <= x < t]
+    for tt in dict.fromkeys(round(x, 3) for x in later):
+        if attempt(tt)[0]:
+            return out
+    tail = "\n".join(r.stderr_text.strip().splitlines()[-5:])  # type: ignore[attr-defined]
+    raise ToolError(f"Nie udało się zapisać kadru z {t:.2f} s (ffmpeg kod {r.returncode}):\n{tail}")
 
 
 def frame_signature(path: Path) -> int:

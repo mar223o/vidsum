@@ -23,4 +23,18 @@ for i in range(2):
     print(f"ciepłe powiadomienie {i + 1}: {ok}, {dt:.2f} s")
     assert ok and dt < 1.0, "ciepłe powiadomienie powinno być natychmiast"
 assert notify._warm.proc is not None and notify._warm.proc.poll() is None, "ciepły PowerShell nie działa"
+# 0.17.3: blokada usypiania podczas pracy — Windows powinien ją widzieć w „powercfg /requests” (sekcja SYSTEM)
+import subprocess  # noqa: E402
+from vidsum import power  # noqa: E402
+print("blokada usypiania:", power.keep_awake(True))
+r = subprocess.run(["powercfg", "/requests"], capture_output=True, text=True, errors="replace")
+print(r.stdout[-1500:], r.stderr[-300:])
+if r.returncode == 0:
+    sys_part = r.stdout.split("SYSTEM:", 1)[1].split("AWAYMODE:", 1)[0] if "SYSTEM:" in r.stdout else ""
+    assert "python" in sys_part.lower(), "powercfg nie widzi blokady usypiania od Vidsumly"
+power.keep_awake(False)
+r = subprocess.run(["powercfg", "/requests"], capture_output=True, text=True, errors="replace")
+if r.returncode == 0 and "SYSTEM:" in r.stdout:
+    assert "python" not in r.stdout.split("SYSTEM:", 1)[1].split("AWAYMODE:", 1)[0].lower(), "blokada nie zdjęta"
+print("blokada usypiania: ok")
 print("powiadomienia: ok")

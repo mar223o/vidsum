@@ -264,7 +264,8 @@ def analyze(inp: str, opt: Options, log: Log = print) -> Path:
     else:
         log(f"  długość {ts(info.duration)}, {info.width}x{info.height}, audio: {'tak' if info.has_audio else 'nie'}")
     _emit(opt, "meta", {"tytul": src.title or src.path.stem, "autor": src.uploader, "dlugosc_s": round(info.duration, 2),
-                        "url": src.webpage_url, "szerokosc": info.width, "wysokosc": info.height})
+                        "url": src.webpage_url, "szerokosc": info.width, "wysokosc": info.height,
+                        "miniatura": str(src.thumbnail) if getattr(src, "thumbnail", None) else None})   # 0.17.3: okładka w kolejce
     gaps: list[str] = []
     timings: dict[str, float] = {"pobieranie_s": t_fetch} if src.kind == "link" else {}
     # 0.11.0: czarne pasy wpalone w obraz — tylko do wyświetlania w odtwarzaczu (plik zostaje bez zmian); w tle, CPU

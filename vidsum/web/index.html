@@ -462,7 +462,19 @@ a.chip{text-decoration:none}a.chip:hover{color:var(--ink);border-color:var(--lin
 .qi.now{background:var(--accent-soft);border-radius:12px;border-top-color:transparent}
 .qi.now+.qi{border-top-color:transparent}
 .qth{width:52px;height:34px;border-radius:7px;background:var(--hl) center/cover no-repeat;border:1px solid var(--line);display:grid;place-items:center;color:var(--muted)}
-.qmain{min-width:0;display:grid;gap:4px}
+.qmain{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:4px}   /* 0.17.3: długi link nie rozpycha karty */
+.qtop{min-width:0}
+.qlink{display:flex;align-items:center;gap:5px;min-width:0;font-size:12.5px;color:var(--accent);text-decoration:none;width:fit-content;max-width:100%}
+.qlink span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.qlink:hover span{text-decoration:underline}
+.qlink .ic{width:13px;height:13px;flex:none}
+.qth.img{border-color:transparent}
+/* 0.17.3: Ustawienia → Powiadomienia → Na telefon */
+.subh{font-size:14px;font-weight:600;margin:22px 0 10px;color:var(--ink)}
+.f .inrow{display:flex;gap:6px;align-items:center;min-width:0;margin:0}
+.inrow input{flex:1;min-width:0;width:auto;max-width:none}
+input.bad{border-color:var(--bad)!important}
+ol.steps{margin:10px 0 0;padding-left:20px;display:grid;gap:4px}
 .qtop .name{font-weight:600;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .qmeta{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--muted)}
 .qacts{display:flex;gap:2px;align-items:center}
@@ -703,7 +715,7 @@ main:has(> .home2){max-width:1240px;padding-top:28px}
 <script>
 const T = new URLSearchParams(location.search).get("t") || "";
 const I18N = {
- pl:{nav_home:"Nowa analiza",k_an:"Analiza",cmd_ph:"Wklej link albo przeciągnij plik",cmd_hint:"YouTube, TikTok, Instagram albo plik wideo / audio. Kilka naraz trafia do kolejki.",cmd_pick:"Wybierz plik z komputera",opts:"Opcje analizy",conv_go_fmt:f=>`Pobierz ${f.toUpperCase()}`,conv_cmd_note:f=>`Sam plik ${f==="mp3"?"audio MP3":"wideo MP4"}, bez analizy. Trafi do folderu Konwersje.`,conv_cmd_ph:"Wklej link do filmu albo piosenki",s_sounds:"Dźwięki",s_sounds_hint:"Krótkie dźwięki: koniec analizy, błąd, dodanie do kolejki, kliknięcia.",ph_an:["Wklej link z YouTube…","Wklej link z TikToka albo Instagrama…","Przeciągnij tu plik wideo albo audio…","Wklej kilka linków — trafią do kolejki…"],ph_conv:["Wklej link do filmu albo piosenki…","Przeciągnij plik — zamienię go na MP4 albo MP3…","Kilka linków naraz? Każdy w nowej linii…"],k_an:"Analiza",k_tr:"Transkrypcja",k_dl:"Pobierz",k_an_sub:"Streszczenie, punkty, kroki, kadry.",k_tr_sub:"Tekst z mowy, z omówieniem lub bez.",k_dl_sub:"Sam plik z linku, bez analizy.",o_fast:"Szybka",o_full:"Pełna",o_tr_only:"Sama transkrypcja",o_tr_talk:"Z omówieniem",go_tr:"Transkrybuj",go_tr_talk:"Transkrybuj i omów",drop_here:"Upuść pliki w tym polu — poczekają, aż klikniesz przycisk.",st_rm:"Usuń z listy",st_hint:n=>`${n===1?"Plik czeka":"Pliki czekają"} — kliknij przycisk u góry, żeby zacząć.`,st_empty:"Wklej link albo dodaj plik.",s_notif:"Powiadomienia Windows",n_each:"Po każdym filmie",n_last:"Po ostatnim filmie z kolejki",n_off:"Wyłączone",s_notif_hint:"Dymek Windows, gdy film jest gotowy. „Po ostatnim” — jedno powiadomienie, gdy skończy się cała kolejka.",set_notif:"Powiadomienia",s_notif_upd:"Powiadom o nowej wersji",s_notif_upd_hint:"Powiadomienie Windows, gdy program znajdzie nową wersję (raz na wersję).",s_notif_win:"Powiadomienia pokazuje Windows. Jeśli ich nie widać, sprawdź Ustawienia Windows → System → Powiadomienia (Vidsumly włączone, „Nie przeszkadzać” wyłączone).",s_upd_live:"Sprawdzaj też w trakcie pracy",s_upd_live_hint:"Co godzinę, bez ponownego uruchamiania — pasek o nowej wersji pojawi się sam.",upd_found:v=>`Jest nowa wersja ${v} — pasek z aktualizacją na stronie głównej.`,q_then_an:"Analizuj",no_prompt:"Brak promptu dla tej analizy.",rec_h:"Ostatnie",recent_all:"Cała biblioteka",st_ready:"Gotowy",st_problem:"Coś nie działa",nav_lib:"Biblioteka",nav_set:"Ustawienia",ok:"działa",not_ok:"nie działa",chip_ff_ok:"wycinanie kadrów i dźwięku działa",chip_ff_bad:"brak ffmpeg/ffprobe — analiza filmów nie ruszy",theme:"Motyw",
+ pl:{s_phone_h:"Na telefon",s_phone:"Powiadomienia na telefon",s_phone_title:"Tytuł filmu w powiadomieniu",s_phone_title_hint:"Wyłączone: tylko „Gotowe: film”, bez tytułu.",s_phone_topic:"Nazwa kanału ntfy",s_phone_gen:"Wylosuj",s_phone_test:"Wyślij testowe",s_phone_topic_hint:"Działa jak hasło: kto zna nazwę, widzi Twoje powiadomienia. Litery, cyfry, - i _.",s_phone_steps:["Zainstaluj na telefonie darmową aplikację ntfy (App Store albo Google Play).","Kliknij „Wylosuj”, żeby utworzyć nazwę kanału.","W aplikacji ntfy: + (Subscribe to topic) → wpisz tę samą nazwę → Subscribe.","Kliknij „Wyślij testowe” — powiadomienie powinno przyjść na telefon."],s_phone_priv:"Na telefon trafia tylko tytuł i stan (gotowe / błąd) — przez serwer ntfy.sh. Filmy i raporty zostają na komputerze.",s_phone_hint:"Niezależnie od powiadomień Windows.",s_phone_bad:"Nazwa kanału: litery, cyfry, - i _ (najwyżej 64 znaki).",s_phone_sent:"Wysłano — sprawdź telefon.",s_awake:"Nie usypiaj komputera podczas pracy",s_awake_hint:"Gdy program analizuje albo pobiera, Windows nie uśpi komputera z bezczynności (ekran może się wyłączyć). Ręczne uśpienie i wyłączenie działają jak zwykle.",nav_home:"Nowa analiza",k_an:"Analiza",cmd_ph:"Wklej link albo przeciągnij plik",cmd_hint:"YouTube, TikTok, Instagram albo plik wideo / audio. Kilka naraz trafia do kolejki.",cmd_pick:"Wybierz plik z komputera",opts:"Opcje analizy",conv_go_fmt:f=>`Pobierz ${f.toUpperCase()}`,conv_cmd_note:f=>`Sam plik ${f==="mp3"?"audio MP3":"wideo MP4"}, bez analizy. Trafi do folderu Konwersje.`,conv_cmd_ph:"Wklej link do filmu albo piosenki",s_sounds:"Dźwięki",s_sounds_hint:"Krótkie dźwięki: koniec analizy, błąd, dodanie do kolejki, kliknięcia.",ph_an:["Wklej link z YouTube…","Wklej link z TikToka albo Instagrama…","Przeciągnij tu plik wideo albo audio…","Wklej kilka linków — trafią do kolejki…"],ph_conv:["Wklej link do filmu albo piosenki…","Przeciągnij plik — zamienię go na MP4 albo MP3…","Kilka linków naraz? Każdy w nowej linii…"],k_an:"Analiza",k_tr:"Transkrypcja",k_dl:"Pobierz",k_an_sub:"Streszczenie, punkty, kroki, kadry.",k_tr_sub:"Tekst z mowy, z omówieniem lub bez.",k_dl_sub:"Sam plik z linku, bez analizy.",o_fast:"Szybka",o_full:"Pełna",o_tr_only:"Sama transkrypcja",o_tr_talk:"Z omówieniem",go_tr:"Transkrybuj",go_tr_talk:"Transkrybuj i omów",drop_here:"Upuść pliki w tym polu — poczekają, aż klikniesz przycisk.",st_rm:"Usuń z listy",st_hint:n=>`${n===1?"Plik czeka":"Pliki czekają"} — kliknij przycisk u góry, żeby zacząć.`,st_empty:"Wklej link albo dodaj plik.",s_notif:"Powiadomienia Windows",n_each:"Po każdym filmie",n_last:"Po ostatnim filmie z kolejki",n_off:"Wyłączone",s_notif_hint:"Dymek Windows, gdy film jest gotowy. „Po ostatnim” — jedno powiadomienie, gdy skończy się cała kolejka.",set_notif:"Powiadomienia",s_notif_upd:"Powiadom o nowej wersji",s_notif_upd_hint:"Powiadomienie Windows, gdy program znajdzie nową wersję (raz na wersję).",s_notif_win:"Powiadomienia pokazuje Windows. Jeśli ich nie widać, sprawdź Ustawienia Windows → System → Powiadomienia (Vidsumly włączone, „Nie przeszkadzać” wyłączone).",s_upd_live:"Sprawdzaj też w trakcie pracy",s_upd_live_hint:"Co 5 minut i po powrocie do okna, bez ponownego uruchamiania — pasek o nowej wersji pojawi się sam.",upd_found:v=>`Jest nowa wersja ${v} — pasek z aktualizacją na stronie głównej.`,q_then_an:"Analizuj",no_prompt:"Brak promptu dla tej analizy.",rec_h:"Ostatnie",recent_all:"Cała biblioteka",st_ready:"Gotowy",st_problem:"Coś nie działa",nav_lib:"Biblioteka",nav_set:"Ustawienia",ok:"działa",not_ok:"nie działa",chip_ff_ok:"wycinanie kadrów i dźwięku działa",chip_ff_bad:"brak ffmpeg/ffprobe — analiza filmów nie ruszy",theme:"Motyw",
    stage_of:n=>`Etap ${n}/4`,q_up:"Wyżej w kolejce",q_down:"Niżej w kolejce",q_remove:"Usuń z kolejki",q_retry:"Ponów",q_pos:n=>`${n}. w kolejce`,
    q_empty:"Kolejka jest pusta. Dodane filmy pojawią się tutaj; gotowe analizy są w Bibliotece.",q_n_run:n=>`${n} w toku`,q_n_wait:n=>`${n} czeka`,q_n_bad:n=>`${n} z błędem`,
    q_done_all:"wszystko gotowe",q_title:"Kolejka",q_resume:"Wznów",q_pause:"Wstrzymaj",q_restored:"Kolejka wróciła po ponownym uruchomieniu i jest wstrzymana. Wznów, żeby przeanalizować oczekujące filmy.",
@@ -771,7 +783,7 @@ const I18N = {
    live_video:"Film będzie można odtworzyć po zakończeniu analizy",live_tr_note:"wstępna — zostanie dopracowana",
    live_wait_tr:"Transkrypcja pojawi się tutaj, gdy tylko mowa zostanie rozpoznana.",live_wait_fr:"Kadry pojawią się po ich wycięciu z filmu.",
    offline:"Brak połączenia z programem Vidsumly. Uruchom Vidsumly ponownie (otworzy tę samą stronę)."},
- en:{nav_home:"New analysis",k_an:"Analysis",cmd_ph:"Paste a link or drop a file",cmd_hint:"YouTube, TikTok, Instagram or a video / audio file. Several at once go to the queue.",cmd_pick:"Choose a file from the computer",opts:"Analysis options",conv_go_fmt:f=>`Download ${f.toUpperCase()}`,conv_cmd_note:f=>`Just the ${f==="mp3"?"MP3 audio":"MP4 video"} file, no analysis. Saved to the Konwersje folder.`,conv_cmd_ph:"Paste a link to a video or song",s_sounds:"Sounds",s_sounds_hint:"Short sounds: analysis done, error, added to queue, clicks.",ph_an:["Paste a YouTube link…","Paste a TikTok or Instagram link…","Drop a video or audio file here…","Paste several links — they go to the queue…"],ph_conv:["Paste a link to a video or song…","Drop a file — I will turn it into MP4 or MP3…","Several links? One per line…"],k_an:"Analysis",k_tr:"Transcript",k_dl:"Download",k_an_sub:"Summary, key points, steps, frames.",k_tr_sub:"Text from speech, with or without a summary.",k_dl_sub:"Just the file from the link, no analysis.",o_fast:"Quick",o_full:"Full",o_tr_only:"Transcript only",o_tr_talk:"With summary",go_tr:"Transcribe",go_tr_talk:"Transcribe and summarise",drop_here:"Drop files in this area — they wait until you click the button.",st_rm:"Remove from list",st_hint:n=>`${n===1?"The file is":"Files are"} waiting — click the button above to start.`,st_empty:"Paste a link or add a file.",s_notif:"Windows notifications",n_each:"After every video",n_last:"After the last video in the queue",n_off:"Off",s_notif_hint:"A Windows notification when a video is ready. “After the last” — one notification when the whole queue is done.",set_notif:"Notifications",s_notif_upd:"Notify about a new version",s_notif_upd_hint:"A Windows notification when the program finds a new version (once per version).",s_notif_win:"Windows shows the notifications. If you don’t see them, check Windows Settings → System → Notifications (Vidsumly on, Do not disturb off).",s_upd_live:"Also check while working",s_upd_live_hint:"Every hour, no restart needed — the new-version bar appears by itself.",upd_found:v=>`Version ${v} is available — update bar on the home screen.`,q_then_an:"Analyse",no_prompt:"No prompt for this analysis.",rec_h:"Recent",recent_all:"Whole library",st_ready:"Ready",st_problem:"Something is not working",nav_lib:"Library",nav_set:"Settings",ok:"working",not_ok:"not working",chip_ff_ok:"frame and audio extraction works",chip_ff_bad:"ffmpeg/ffprobe missing — video analysis can't start",theme:"Theme",
+ en:{s_phone_h:"To your phone",s_phone:"Phone notifications",s_phone_title:"Video title in the notification",s_phone_title_hint:"Off: just “Done: video”, no title.",s_phone_topic:"ntfy topic name",s_phone_gen:"Generate",s_phone_test:"Send test",s_phone_topic_hint:"Works like a password: anyone who knows the name sees your notifications. Letters, digits, - and _.",s_phone_steps:["Install the free ntfy app on your phone (App Store or Google Play).","Click “Generate” to create a topic name.","In the ntfy app: + (Subscribe to topic) → type the same name → Subscribe.","Click “Send test” — a notification should arrive on the phone."],s_phone_priv:"Only the title and status (done / error) go to the phone — via the ntfy.sh server. Videos and reports stay on the computer.",s_phone_hint:"Independent of Windows notifications.",s_phone_bad:"Topic name: letters, digits, - and _ (at most 64 characters).",s_phone_sent:"Sent — check your phone.",s_awake:"Keep the computer awake while working",s_awake_hint:"While the program analyses or downloads, Windows won't put the computer to sleep for inactivity (the screen can still turn off). Manual sleep and shutdown work as usual.",nav_home:"New analysis",k_an:"Analysis",cmd_ph:"Paste a link or drop a file",cmd_hint:"YouTube, TikTok, Instagram or a video / audio file. Several at once go to the queue.",cmd_pick:"Choose a file from the computer",opts:"Analysis options",conv_go_fmt:f=>`Download ${f.toUpperCase()}`,conv_cmd_note:f=>`Just the ${f==="mp3"?"MP3 audio":"MP4 video"} file, no analysis. Saved to the Konwersje folder.`,conv_cmd_ph:"Paste a link to a video or song",s_sounds:"Sounds",s_sounds_hint:"Short sounds: analysis done, error, added to queue, clicks.",ph_an:["Paste a YouTube link…","Paste a TikTok or Instagram link…","Drop a video or audio file here…","Paste several links — they go to the queue…"],ph_conv:["Paste a link to a video or song…","Drop a file — I will turn it into MP4 or MP3…","Several links? One per line…"],k_an:"Analysis",k_tr:"Transcript",k_dl:"Download",k_an_sub:"Summary, key points, steps, frames.",k_tr_sub:"Text from speech, with or without a summary.",k_dl_sub:"Just the file from the link, no analysis.",o_fast:"Quick",o_full:"Full",o_tr_only:"Transcript only",o_tr_talk:"With summary",go_tr:"Transcribe",go_tr_talk:"Transcribe and summarise",drop_here:"Drop files in this area — they wait until you click the button.",st_rm:"Remove from list",st_hint:n=>`${n===1?"The file is":"Files are"} waiting — click the button above to start.`,st_empty:"Paste a link or add a file.",s_notif:"Windows notifications",n_each:"After every video",n_last:"After the last video in the queue",n_off:"Off",s_notif_hint:"A Windows notification when a video is ready. “After the last” — one notification when the whole queue is done.",set_notif:"Notifications",s_notif_upd:"Notify about a new version",s_notif_upd_hint:"A Windows notification when the program finds a new version (once per version).",s_notif_win:"Windows shows the notifications. If you don’t see them, check Windows Settings → System → Notifications (Vidsumly on, Do not disturb off).",s_upd_live:"Also check while working",s_upd_live_hint:"Every 5 minutes and when you return to the window, no restart needed — the new-version bar appears by itself.",upd_found:v=>`Version ${v} is available — update bar on the home screen.`,q_then_an:"Analyse",no_prompt:"No prompt for this analysis.",rec_h:"Recent",recent_all:"Whole library",st_ready:"Ready",st_problem:"Something is not working",nav_lib:"Library",nav_set:"Settings",ok:"working",not_ok:"not working",chip_ff_ok:"frame and audio extraction works",chip_ff_bad:"ffmpeg/ffprobe missing — video analysis can't start",theme:"Theme",
    stage_of:n=>`Step ${n}/4`,q_up:"Move up",q_down:"Move down",q_remove:"Remove from queue",q_retry:"Retry",q_pos:n=>`#${n} in queue`,
    q_empty:"The queue is empty. Videos you add appear here; finished analyses are in the Library.",q_n_run:n=>`${n} running`,q_n_wait:n=>`${n} waiting`,q_n_bad:n=>`${n} failed`,
    q_done_all:"all done",q_title:"Queue",q_resume:"Resume",q_pause:"Pause",q_restored:"The queue came back after a restart and is paused. Resume to analyse the waiting videos.",
@@ -962,8 +974,8 @@ function renderChips(){
     if (location.hash.startsWith("#/ustawienia")) renderDiag();
   }
 }
-const SKEYS = ["powiadom_aktualizacja","aktualizacje_w_trakcie","powiadomienia","dzwieki","silnik","jezyk","whisper","ocr","obraz","model_obrazu","streszczenie","model_tekstowy","tlumacz_wynik","max_kadrow","ciasteczka_z","wyniki","folder_konwersji","sprawdzaj_aktualizacje"];
-const SBOOL = ["ocr","tlumacz_wynik","sprawdzaj_aktualizacje","dzwieki","aktualizacje_w_trakcie","powiadom_aktualizacja"];
+const SKEYS = ["nie_usypiaj","telefon","ntfy_kanal","telefon_tytul","powiadom_aktualizacja","aktualizacje_w_trakcie","powiadomienia","dzwieki","silnik","jezyk","whisper","ocr","obraz","model_obrazu","streszczenie","model_tekstowy","tlumacz_wynik","max_kadrow","ciasteczka_z","wyniki","folder_konwersji","sprawdzaj_aktualizacje"];
+const SBOOL = ["nie_usypiaj","telefon_tytul","ocr","tlumacz_wynik","sprawdzaj_aktualizacje","dzwieki","aktualizacje_w_trakcie","powiadom_aktualizacja"];
 /* ---------- Ustawienia (0.11.0): tylko opcje, które program naprawdę obsługuje ---------- */
 let setSec = "ui"; try { setSec = localStorage.getItem("vs_setsec") || "ui"; } catch {}
 const SET_ICO = {notif:'<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>', ui:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>', an:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4-2.5z"/>',
@@ -982,12 +994,19 @@ function renderSettings(){
     ["notif", t("set_notif"), `<div class="grid">${f(t("s_notif"), sel("powiadomienia", [["kazdy", t("n_each")], ["ostatni", t("n_last")], ["wylaczone", t("n_off")]]), true, t("s_notif_hint"))}
       ${f(t("s_notif_upd"), sel("powiadom_aktualizacja", [["true", t("on")], ["false", t("off")]]), false, t("s_notif_upd_hint"))}
       ${f(t("s_sounds"), sel("dzwieki", [["true", t("on")], ["false", t("off")]]), false, t("s_sounds_hint"))}</div>
-      <p class="hint">${t("s_notif_win")}</p>`],
+      <p class="hint">${t("s_notif_win")}</p>
+      <h3 class="subh">${t("s_phone_h")}</h3>
+      <div class="grid">${f(t("s_phone"), sel("telefon", [["kazdy", t("n_each")], ["ostatni", t("n_last")], ["wylaczone", t("n_off")]]), false, t("s_phone_hint"))}
+      ${f(t("s_phone_title"), sel("telefon_tytul", [["true", t("on")], ["false", t("off")]]), false, t("s_phone_title_hint"))}
+      ${f(t("s_phone_topic"), `<span class="inrow"><input id="s_ntfy_kanal" type="text" maxlength="64" spellcheck="false" autocomplete="off" placeholder="vidsumly-…"><button type="button" class="btn sm" id="ntfyGen">${t("s_phone_gen")}</button><button type="button" class="btn sm" id="ntfyTest">${t("s_phone_test")}</button></span>`, true, t("s_phone_topic_hint"))}</div>
+      <ol class="hint steps">${t("s_phone_steps").map(x => `<li>${x}</li>`).join("")}</ol>
+      <p class="hint">${t("s_phone_priv")}</p>`],
     ["an", t("set_an"), `<div class="grid">${f(t("s_lang"), sel("jezyk", [["auto", t("auto_detect")], ["pl", "polski"], ["en", "English"]]))}
       ${f(t("s_whisper"), sel("whisper", [["large-v3-turbo", "large-v3-turbo"], ["small", "small"], ["medium", "medium"], ["large-v3", "large-v3"]]))}
       ${f(t("s_ocr"), sel("ocr", [["true", t("on")], ["false", t("off")]]))}
       ${f(t("s_vis_on"), sel("obraz", [["ollama", t("on")], ["brak", t("off")]]))}
-      ${f(t("s_frames"), `<input id="s_max_kadrow" type="number" min="3" max="400" placeholder="${esc(t("auto_detect"))}">`)}</div>
+      ${f(t("s_frames"), `<input id="s_max_kadrow" type="number" min="3" max="400" placeholder="${esc(t("auto_detect"))}">`)}
+      ${f(t("s_awake"), sel("nie_usypiaj", [["true", t("on")], ["false", t("off")]]), true, t("s_awake_hint"))}</div>
       <p class="hint">${t("set_next")}</p>`],
     ["ai", t("set_ai"), `<div class="grid">${f(t("s_engine"), sel("silnik", [["lokalny", t("eng_local")], ["claude", t("eng_claude")]]), true,
         `<span id="enghint">${t(settings.silnik === "claude" ? "eng_hint_claude" : "eng_hint_local")}</span>`)}
@@ -1033,6 +1052,15 @@ function renderSettings(){
       catch(e){ toast(e.message); }
     });
   }
+  /* 0.17.3: telefon (ntfy) — losowa nazwa kanału i wiadomość testowa */
+  const topicOk = v => /^[A-Za-z0-9_-]{1,64}$/.test(v);
+  $("#ntfyGen").onclick = () => { const a = new Uint8Array(9); crypto.getRandomValues(a);
+    const el = $("#s_ntfy_kanal"); el.value = "vidsumly-" + [...a].map(x => "abcdefghijkmnpqrstuvwxyz23456789"[x % 32]).join("");
+    el.dispatchEvent(new Event("change")); };
+  $("#s_ntfy_kanal").addEventListener("input", e => e.target.classList.toggle("bad", !!e.target.value && !topicOk(e.target.value)));
+  $("#ntfyTest").onclick = async () => {
+    const v = $("#s_ntfy_kanal").value.trim(); if (!topicOk(v)) { toast(t("s_phone_bad")); return; }
+    try { await api("/api/telefon/test", {method:"POST"}); toast(t("s_phone_sent")); } catch(e){ toast(e.message); } };
   $("#openOut").onclick = () => api("/api/otworz-wyniki", {method:"POST"}).catch(e => toast(e.message));
   $("#quitBtn").onclick = async () => {
     if (jobs.some(j => j.status === "trwa") && !confirm(t("quit_q"))) return;
@@ -1099,6 +1127,7 @@ window.addEventListener("hashchange", route);
 /* ---------- kolejka (0.11.0) ---------- */
 const ICO = {
   film:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4-2.5z"/>',
+  ext:'<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   up:'<path d="M12 19V5M6 11l6-6 6 6"/>', down:'<path d="M12 5v14M6 13l6 6 6-6"/>',
   x:'<path d="M6 6l12 12M18 6L6 18"/>', retry:'<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/>',
   pause:'<path d="M9 5v14M15 5v14"/>', play:'<path d="M8 5l11 7-11 7z"/>', open:'<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
@@ -1107,8 +1136,14 @@ const ic = (k, cls = "ic") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidd
 let qstate = {wstrzymana:false, trwa:null, oczekuje:[], odtworzone:0}, qOpen = true;
 try { qOpen = localStorage.getItem("vs_qopen") !== "0"; } catch {}
 function qThumb(j){
-  const f = j.card?.miniatura;
-  return f ? `<span class="qth" style="background-image:url('${fileUrl(j.id, f)}')"></span>` : `<span class="qth">${ic("film")}</span>`;
+  /* 0.17.3: okładka z serwisu, gdy tylko jest (w trakcie pobierania), potem miniatura.jpg wyniku */
+  const src = j.okladka ? `/api/zadania/${j.id}/okladka?t=${T}&s=${j.status}` : j.card?.miniatura ? fileUrl(j.id, j.card.miniatura) : "";
+  return src ? `<span class="qth img" style="background-image:url('${src}')"></span>` : `<span class="qth">${ic("film")}</span>`;
+}
+function qLink(j, name){
+  /* 0.17.3: link pod tytułem (klikalny), gdy tytuł już jest; bez tytułu link jest nazwą */
+  if (!j.link || name === j.link) return "";
+  return `<a class="qlink" href="${esc(j.link)}" target="_blank" rel="noopener" title="${esc(j.link)}">${ic("ext")}<span>${esc(j.link.replace(/^https?:\/\/(www\.)?/, ""))}</span></a>`;
 }
 /* 0.13.2: postęp na żywo — etapy według trybu, procent, co program robi teraz i ile zostało (vidsum/progress.py) */
 const pShown = {}, pEnd = {};
@@ -1165,7 +1200,7 @@ function qRow(j, idx, n){
     : (st === "blad" || st === "przerwane") ? `<div class="qerr">${esc(j.error || "")}</div>` : (pend && j.log.length ? `<div class="qnote">${esc(j.log[0])}</div>` : "");
   const fresh = !seenRows.has(j.id + st); seenRows.add(j.id + st);
   return `<li class="qi ${st}${st==="trwa" ? " now" : ""}${fresh && seenRows.ready ? (st === "gotowe" ? " flash" : " appear-row") : ""}">${qThumb(j)}
-    <div class="qmain"><div class="qtop">${j.konwersja ? `<span class="fmtb">${esc(j.konwersja.format.toUpperCase())}</span>` : ""}<span class="name" title="${esc(j.label)}">${esc(j.konwersja?.plik || j.card?.tytul || j.tytul_filmu || j.label)}</span></div>
+    <div class="qmain"><div class="qtop">${j.konwersja ? `<span class="fmtb">${esc(j.konwersja.format.toUpperCase())}</span>` : ""}<span class="name" title="${esc(j.label)}">${esc(j.konwersja?.plik || j.card?.tytul || j.tytul_filmu || j.label)}</span></div>${qLink(j, j.konwersja?.plik || j.card?.tytul || j.tytul_filmu || j.label)}
       ${st === "trwa" && prog ? "" : `<div class="qmeta"><span class="st ${st}">${t(st)}</span>${pend ? `<span>${t("q_pos", idx+1)}</span>` : ""}${stage ? `<span>${stage}</span>` : ""}${timer}</div>`}${body}</div>
     <div class="qacts">${acts.join("")}</div></li>`;
 }

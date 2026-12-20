@@ -11,6 +11,10 @@ tytuł filmu z cudzysłowami albo znakami specjalnymi niczego nie zepsuje.
 from __future__ import annotations
 
 import base64
+import json
+import re
+import urllib.error
+import urllib.request
 import os
 import queue
 import subprocess
@@ -175,3 +179,34 @@ def message(done: list[dict]) -> tuple[str, str] | None:
     names = ", ".join(d.get("tytul") or "film" for d in ok[:3]) + ("…" if len(ok) > 3 else "")
     body = names + (f" · nie udało się: {len(bad)}" if bad else "")
     return title, body
+
+
+# ---- 0.17.3: powiadomienie na telefon przez ntfy (aplikacja ntfy na iPhone/Android, kanał = nazwa wybrana przez
+# użytkownika). Publikacja JSON-em na adres serwera (docs.ntfy.sh/publish, „Publish as JSON”). Wysyłamy tylko tytuł
+# i krótką treść — bez plików, transkrypcji, raportów. Nazwa kanału działa jak hasło (kto ją zna, widzi powiadomienia).
+TOPIC_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+NTFY_SERVER = "https://ntfy.sh"
+
+
+def valid_topic(topic: str) -> bool:
+    return bool(TOPIC_RE.fullmatch(topic or ""))
+
+
+def phone(topic: str, title: str, body: str, server: str = NTFY_SERVER, timeout: float = 15) -> tuple[bool, str]:
+    """Wysyła powiadomienie na telefon. Zwraca (udało się, opis błędu)."""
+    if not valid_topic(topic):
+        return False, "Nazwa kanału: tylko litery, cyfry, - i _, najwyżej 64 znaki."
+    server = (server or NTFY_SERVER).rstrip("/")
+    if not re.match(r"https?://", server):
+        return False, "Adres serwera ntfy musi zaczynać się od https://"
+    data = json.dumps({"topic": topic, "title": title[:120], "message": body[:400] or title[:120],
+                       "tags": ["film_projector"]}, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(server + "/", data=data, method="POST",
+                                 headers={"Content-Type": "application/json", "User-Agent": "Vidsumly"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return 200 <= r.status < 300, ""
+    except urllib.error.HTTPError as e:
+        return False, f"Serwer ntfy odpowiedział błędem {e.code}."
+    except (OSError, ValueError) as e:
+        return False, f"Brak połączenia z serwerem ntfy ({type(e).__name__})."

@@ -148,7 +148,32 @@ class Job:
                 "konwersja": {**self.conv, "plik": self.out.name if self.out else None} if self.conv else None,
                 "stage": self.stage, "etap_po": self.stage_extra, "czesciowe": list(self.partial) if self.status == "trwa" else [],
                 "elapsed": round(end - self.started, 1) if self.started else None, "card": self.card(),
-                "tytul_filmu": (self.partial.get("meta") or {}).get("tytul")}     # 0.15.0: tytuł w kolejce zamiast linku
+                "tytul_filmu": (self.partial.get("meta") or {}).get("tytul"),     # 0.15.0: tytuł w kolejce zamiast linku
+                "okladka": bool(self.cover_path()), "link": self.link()}        # 0.17.3: miniatura i link w kolejce
+
+    def link(self) -> str | None:
+        """0.17.3: link do filmu (wklejony albo z pobrania) — pod tytułem w kolejce."""
+        for u in (self.source, (getattr(self, "settings", None) or {}).get("link_zrodla"),
+                  (self.partial.get("meta") or {}).get("url")):
+            if isinstance(u, str) and re.match(r"https?://", u):
+                return u
+        return None
+
+    def cover_path(self) -> Path | None:
+        """0.17.3: okładka do kolejki — w trakcie: pobrana z serwisu (yt-dlp); po analizie: miniatura.jpg wyniku."""
+        cand = []
+        if self.out and not self.conv:
+            cand.append(result_root(Path(self.out)) / "miniatura.jpg")
+        m = (self.partial.get("meta") or {}).get("miniatura")
+        if m:
+            cand.append(Path(m))
+        for p in cand:
+            try:
+                if p.is_file() and p.stat().st_size > 0:
+                    return p
+            except OSError:
+                pass
+        return None
 
 
 def result_root(out: Path) -> Path:
@@ -171,6 +196,8 @@ class Worker:
         self.pending: list[Job] = []
         self.current: Job | None = None
         self.paused = False
+        self.awake = lambda: True              # 0.17.3: czy blokować usypianie podczas pracy (ustawienie)
+        self.awake_on = False
         self.accepting = True
         self.cv = threading.Condition()
         self.lock = self.cv                                 # zgodność: dawny self.lock
@@ -313,6 +340,7 @@ class Worker:
                     self.cv.wait()
                 job = self.pending.pop(0)
                 self.current = job
+                self._set_awake(self.awake())          # 0.17.3: komputer nie zaśnie sam w trakcie pracy
                 job.status = "trwa"
                 job.started = time.time()
                 job._eta = None
@@ -370,6 +398,16 @@ class Worker:
                         self.on_end(job)
                     except Exception:
                         traceback.print_exc()
+                with self.cv:
+                    more = bool(self.pending) and not self.paused and self.accepting
+                if not more:
+                    self._set_awake(False)                 # kolejka pusta albo wstrzymana — komputer może zasnąć
+
+    def _set_awake(self, on: bool) -> None:
+        from . import power
+        if on != self.awake_on:
+            power.keep_awake(on)
+            self.awake_on = on
 
     def idle(self) -> bool:
         """Nic nie trwa i nic nie czeka (0.16.0: powiadomienie „po ostatnim filmie z kolejki”)."""
@@ -400,8 +438,9 @@ class App:
         self.translations: dict = {}          # (id zadania, język) → {"stan", "postep", "error"} — tłumaczenie całości
         self._tr_lock = threading.Lock()
         self.notices: list[dict] = []                     # 0.16.0: wysłane powiadomienia (do testów i diagnostyki)
-        self._done_batch: list[dict] = []
+        self._done_batches: dict[str, list[dict]] = {}       # 0.17.3: osobno dla Windows i telefonu
         self.worker = Worker(app_dir() / "kolejka.json", self.options, self.after_analysis, self.job_ended)
+        self.worker.awake = lambda: bool(self.settings.get("nie_usypiaj", True))
         self.cleanup_uploads()
         self.scan_library()
         if sys.platform == "win32" and self.settings.get("powiadomienia", "kazdy") != "wylaczone":
@@ -501,7 +540,8 @@ class App:
              # 0.14.0: tryb aplikacji (analiza / konwersja), format konwersji, folder konwersji („” = <wyniki>\Konwersje),
              # sprawdzanie aktualizacji przy starcie
              "tryb_aplikacji": "analiza", "format_konwersji": "mp4", "folder_konwersji": "", "sprawdzaj_aktualizacje": True,
-             "silnik": "lokalny", "dzwieki": True,       # 0.15.1: mini dźwięki w interfejsie
+             "silnik": "lokalny", "dzwieki": True, "nie_usypiaj": True,
+             "telefon": "wylaczone", "ntfy_kanal": "", "telefon_tytul": True, "ntfy_serwer": "https://ntfy.sh",       # 0.15.1: mini dźwięki w interfejsie
              # 0.16.0: trzy tryby na stronie głównej (analiza / transkrypcja / pobierz) pamiętają swoją opcję osobno;
              # powiadomienia Windows: po każdym filmie / po ostatnim z kolejki / wyłączone
              "tryb_an": "pelna", "tryb_tr": "mowa", "powiadomienia": "kazdy",
@@ -529,26 +569,46 @@ class App:
     def job_ended(self, job) -> None:
         """0.16.0: powiadomienie Windows po zakończeniu filmu — zależnie od ustawienia „powiadomienia”:
         „kazdy” — po każdym filmie; „ostatni” — dopiero gdy kolejka się opróżni (jedno zbiorcze); inne — nic."""
-        mode = self.settings.get("powiadomienia", "kazdy")
-        if mode not in ("kazdy", "ostatni"):
-            self._done_batch = []
-            return
         d = job.to_dict()
         conv = d.get("konwersja") or {}
         title = conv.get("plik") or (d.get("card") or {}).get("tytul") or d.get("tytul_filmu") or job.label
         what = (f"Pobrano {str((job.conv or {}).get('format', '')).upper()}" if job.conv
                 else self.MODE_NAMES.get(getattr(job.opt, "mode", "pelna"), "Analiza"))
         err = re.sub(r"^\w+(Error|Exception):\s*", "", job.error or "")
-        self._done_batch.append({"tytul": title, "ok": job.status == "gotowe", "tryb": what, "blad": err})
-        if mode == "ostatni" and not self.worker.idle():
-            return
-        batch, self._done_batch = (self._done_batch if mode == "ostatni" else self._done_batch[-1:]), []
+        item = {"tytul": title, "ok": job.status == "gotowe", "tryb": what, "blad": err}
         from . import notify
-        msg = notify.message(batch)
-        if not msg:
-            return
-        self.notices.append({"tytul": msg[0], "tresc": msg[1], "czas": time.time()})
-        threading.Thread(target=notify.toast, args=msg, daemon=True).start()
+        idle = self.worker.idle()
+        # 0.17.3: dwa kanały z osobnym ustawieniem „kiedy”: Windows (dymek) i telefon (ntfy)
+        topic = str(self.settings.get("ntfy_kanal") or "")
+        chans = {"windows": self.settings.get("powiadomienia", "kazdy"),
+                 "telefon": self.settings.get("telefon", "wylaczone") if notify.valid_topic(topic) else "wylaczone"}
+        for ch, mode in chans.items():
+            batch = self._done_batches.setdefault(ch, [])
+            if mode not in ("kazdy", "ostatni"):
+                batch.clear()
+                continue
+            batch.append(item)
+            if mode == "ostatni" and not idle:
+                continue
+            send, self._done_batches[ch] = (batch if mode == "ostatni" else batch[-1:]), []
+            if ch == "telefon" and not self.settings.get("telefon_tytul", True):
+                send = [{**x, "tytul": None} for x in send]          # bez tytułu filmu na telefonie
+            msg = notify.message(send)
+            if not msg:
+                continue
+            self.notices.append({"tytul": msg[0], "tresc": msg[1], "czas": time.time(), "kanal": ch})
+            if ch == "windows":
+                threading.Thread(target=notify.toast, args=msg, daemon=True).start()
+            else:
+                threading.Thread(target=self.send_phone, args=msg, daemon=True).start()
+
+    def send_phone(self, title: str, body: str) -> tuple[bool, str]:
+        """0.17.3: powiadomienie na telefon (ntfy). Wynik zapamiętany do diagnostyki w Ustawieniach."""
+        from . import notify
+        ok, err = notify.phone(str(self.settings.get("ntfy_kanal") or ""), title, body,
+                               str(self.settings.get("ntfy_serwer") or notify.NTFY_SERVER))
+        self.phone_last = {"ok": ok, "blad": err, "czas": time.time()}
+        return ok, err
 
     def claude_prompt(self, jid: str) -> str | None:
         """0.17.0: prompt dla Claude — tekst czeka w analiza.json; plik techniczne/prompt_dla_claude.md powstaje
@@ -1072,6 +1132,11 @@ def make_handler(app: App):
                 self.end_headers()
                 self.wfile.write(b)
                 return
+            m = re.fullmatch(r"/api/zadania/(\w+)/okladka", u.path)
+            if m:                                            # 0.17.3: miniatura w kolejce
+                job = app.worker.jobs.get(m.group(1))
+                p = job.cover_path() if job else None
+                return self._file(p) if p else self._json({"error": "brak okładki"}, 404)
             m = re.fullmatch(r"/api/zadania/(\w+)/plik/(.+)", u.path)
             if m:
                 p = self._job_file(m.group(1), urllib.parse.unquote(m.group(2)))
@@ -1086,6 +1151,9 @@ def make_handler(app: App):
                 return
             if u.path == "/api/ustawienia":
                 return self._json(app.save_settings(self._body()))
+            if u.path == "/api/telefon/test":            # 0.17.3: „Wyślij testowe” na telefon (ntfy)
+                ok, err = app.send_phone("Vidsumly: test", "Tak będą wyglądać powiadomienia o gotowych filmach.")
+                return self._json({"ok": ok, "error": err or None}, 200 if ok else 502)
             if u.path == "/api/ollama":
                 from . import ollama_setup as osu
                 act = str(self._body().get("akcja") or "")
