@@ -197,7 +197,12 @@ def test_analysis_falls_back_to_page_for_unsupported_url(app, site, fake_llm, mo
     def no_video(src, opt, log):
         raise RuntimeError(f"DownloadError: ERROR: Unsupported URL: {src}")
     monkeypatch.setattr(gui, "analyze", no_video)
-    _post(app.base, "/api/link", {"zrodlo": site + "/platki.html", "tryb": "pelna"})
+    # 0.17.4: /api/link sam kieruje strony do kafelka Strona — tu zadanie trafia do kolejki z pominięciem tego
+    # (np. kolejka odtworzona po restarcie albo link, który yt-dlp zna, ale nie potrafi pobrać jako filmu)
+    sett = {**app.job_settings(None), "tryb": "pelna"}
+    j = gui.Job("fb000001", site + "/platki.html", "x", app.options(sett), None)
+    j.settings = sett
+    app.worker.submit(j)
     job = _wait_done(app)[0]
     assert job.status == "gotowe" and job.opt.mode == "strona"
     assert any("to nie film, tylko strona" in x for x in job.log)

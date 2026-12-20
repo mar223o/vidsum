@@ -1304,6 +1304,14 @@ def make_handler(app: App):
                 if not src:
                     return self._json({"error": "pusty link"}, 400)
                 conv = str(b.get("konwersja") or "").lower()
+                # 0.17.4: link w złym kafelku → do właściwego (strona w Analizie/Pobierz → Strona; film w Stronie → Analiza)
+                from .webpage import link_kind
+                kind, moved = link_kind(src), None
+                if kind == "strona" and str(b.get("tryb") or "") != "strona":
+                    b, conv, moved = {**b, "tryb": "strona"}, "", "strona"
+                elif kind == "film" and str(b.get("tryb") or "") == "strona" and not conv:
+                    an = app.settings.get("tryb_an") if app.settings.get("tryb_an") in ("pelna", "szybki") else "pelna"
+                    b, moved = {**b, "tryb": an}, "analiza"
                 if conv:                                  # 0.14.0: link → MP4/MP3
                     try:
                         job = app.conv_job(src, src, conv)
@@ -1325,7 +1333,7 @@ def make_handler(app: App):
                     job = app.worker.submit(job)
                 except RuntimeError as e:
                     return self._json({"error": str(e)}, 409)
-                return self._json({**job.to_dict(), "duplikat": bool(dup)})
+                return self._json({**job.to_dict(), "duplikat": bool(dup), "przeniesiono": moved})
             m = re.fullmatch(r"/api/zadania/(\w+)/dalej", u.path)
             if m:                                        # 0.17.0: pobrany plik (MP3/MP4) → analiza albo transkrypcja
                 try:

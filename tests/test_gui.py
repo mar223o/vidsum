@@ -625,13 +625,13 @@ def test_preview_mode_per_video_and_note(server, monkeypatch):
     base, app = server
     seen = []
     monkeypatch.setattr(app.worker, "submit", lambda job: seen.append(job) or job)
-    req(base, "/api/link", data=json.dumps({"zrodlo": "https://example.com/a", "tryb_podgladu": "najszybciej"}).encode(),
+    req(base, "/api/link", data=json.dumps({"zrodlo": "https://youtu.be/aaaaaaaaaaa", "tryb_podgladu": "najszybciej"}).encode(),
         method="POST")
     assert seen[-1].opt.preview is None and seen[-1].settings["tryb_podgladu"] == "najszybciej"
     assert app.settings["tryb_podgladu"] == "najszybciej"
     req(base, "/api/wyslij", data=b"abc", headers={"X-Filename": "f.mp4", "X-Preview": "zawsze"}, method="POST")
     assert seen[-1].opt.preview is True and app.settings["tryb_podgladu"] == "zawsze"
-    req(base, "/api/link", data=json.dumps({"zrodlo": "https://example.com/b", "tryb_podgladu": "zle"}).encode(),
+    req(base, "/api/link", data=json.dumps({"zrodlo": "https://youtu.be/bbbbbbbbbbb", "tryb_podgladu": "zle"}).encode(),
         method="POST")
     assert seen[-1].opt.preview is True                                   # zła wartość — zostaje ostatni wybór
     from vidsum.note import note_text

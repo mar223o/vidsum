@@ -39,6 +39,28 @@ def is_page_link(s: str) -> bool:
     return bool(re.match(r"https?://[^\s/]+\.[^\s/]+", str(s or "").strip(), re.I))
 
 
+_MEDIA_EXT = re.compile(r"\.(mp4|m4v|mov|mkv|webm|avi|mp3|m4a|wav|ogg|opus|flac|aac|m3u8|mpd)$", re.I)
+_IES = None
+
+
+def link_kind(url: str) -> str:
+    """0.17.4: „film” — link, który yt-dlp zna (YouTube, Instagram, TikTok, Facebook, X, Vimeo… ponad 1700 serwisów)
+    albo bezpośredni plik wideo/audio; „strona” — zwykła strona internetowa (artykuł, przepis); „inne” — nie link."""
+    global _IES
+    u = str(url or "").strip()
+    if not is_page_link(u):
+        return "inne"
+    if _MEDIA_EXT.search(urllib.parse.urlsplit(u).path):
+        return "film"
+    try:
+        if _IES is None:
+            from yt_dlp.extractor import gen_extractor_classes
+            _IES = [ie for ie in gen_extractor_classes() if ie.ie_key() != "Generic"]
+        return "film" if any(ie.suitable(u) for ie in _IES) else "strona"
+    except Exception:            # yt-dlp niedostępny — nie zgadujemy, zostaje wybrany kafelek
+        return "inne"
+
+
 # ---------------------------------------------------------------- pobieranie
 def fetch(url: str, timeout: float = 30) -> tuple[str, str, str | None]:
     """Zwraca (html, adres końcowy po przekierowaniach, typ treści)."""
