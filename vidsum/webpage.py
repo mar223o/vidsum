@@ -28,6 +28,7 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like
       "Chrome/131.0 Safari/537.36")
 MAX_BYTES = 6_000_000
 MAX_TEXT = 60_000            # znaków treści zapisanej w raporcie
+MIN_TEXT = 200             # 0.17.5: mniej znaków tekstu → łagodniejsza druga próba
 PROMPT_TEXT = 14_000         # znaków treści dla lokalnego modelu (4B — dłuższy tekst gubi szczegóły)
 
 
@@ -65,16 +66,27 @@ def link_kind(url: str) -> str:
 def fetch(url: str, timeout: float = 30) -> tuple[str, str, str | None]:
     """Zwraca (html, adres końcowy po przekierowaniach, typ treści)."""
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "pl,en;q=0.8",
-                                               "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5"})
+                                               "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
+                                               "Accept-Encoding": "gzip, deflate"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             raw = r.read(MAX_BYTES + 1)
             ctype = r.headers.get("Content-Type") or ""
+            enc_hdr = (r.headers.get("Content-Encoding") or "").lower()
             final = r.geturl()
+        if "gzip" in enc_hdr or raw[:2] == b"\x1f\x8b":      # 0.17.5: skompresowana odpowiedź
+            import gzip
+            raw = gzip.decompress(raw)
+        elif "deflate" in enc_hdr:
+            import zlib
+            try:
+                raw = zlib.decompress(raw)
+            except zlib.error:
+                raw = zlib.decompress(raw, -zlib.MAX_WBITS)
     except urllib.error.HTTPError as e:
         raise PageError(f"Strona odpowiedziała błędem {e.code}"
                         + (" — blokuje automatyczne pobieranie albo wymaga logowania." if e.code in (401, 403, 429) else ".")) from e
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, EOFError) as e:
         raise PageError(f"Nie udało się pobrać strony ({type(e).__name__}: {e}).") from e
     if ctype and not re.search(r"html|xml|text/plain", ctype, re.I):
         raise PageError(f"To nie jest strona internetowa (typ: {ctype.split(';')[0]}).")
@@ -99,8 +111,12 @@ _BAD_CLASS = re.compile(r"(^|[\s_-])(comments?|cookies?|share|sharing|social|new
 class _Text(HTMLParser):
     """Bloki tekstu (nagłówki, akapity, punkty list) z rozróżnieniem, czy leżą w <article>/<main>."""
 
-    def __init__(self):
+    def __init__(self, level: int = 0):
         super().__init__(convert_charrefs=True)
+        # 0.17.5: 0 — zwykle; 1 — też luźny tekst prosto w <div> (bez <p>); 2 — dodatkowo bez filtrowania po klasach
+        self.relaxed = level >= 1
+        self.no_class = level >= 2
+        self.loose: list[str] = []
         self.stack: list[tuple[str, bool]] = []     # (tag, czy pomijany)
         self.skip = 0
         self.main = 0
@@ -130,8 +146,11 @@ class _Text(HTMLParser):
             if tag == "br" and self.cur is not None:
                 self.cur.append(" ")
             return
-        bad = tag in _SKIP or bool(_BAD_CLASS.search(a.get("class", "") + " " + a.get("id", ""))) \
-            or a.get("aria-hidden") == "true" or "hidden" in a
+        # 0.17.5: klasy „menu/sidebar/header…” tylko na elementach-pojemnikach, nigdy na <html>/<body>/<main>/<article>
+        # (WordPress daje np. <body class="has-sidebar header-sticky"> — wcześniej wycinało to całą stronę)
+        by_class = (not self.no_class and tag not in ("html", "body", "main", "article")
+                    and bool(_BAD_CLASS.search(a.get("class", "") + " " + a.get("id", ""))))
+        bad = tag in _SKIP or by_class or a.get("aria-hidden") == "true" or ("hidden" in a and not self.relaxed)
         self.stack.append((tag, bad))
         if bad:
             self.skip += 1
@@ -140,6 +159,8 @@ class _Text(HTMLParser):
         if tag in _BLOCK and not self.skip:
             self._flush()
             self.cur, self.cur_tag, self.cur_main = [], tag, self.main > 0
+        elif self.relaxed and tag in ("div", "section", "span", "td", "br") and self.cur is None:
+            self._flush_loose()
 
     def handle_endtag(self, tag):
         if tag == "script":
@@ -154,6 +175,8 @@ class _Text(HTMLParser):
                 self.skip -= 1
             if t in ("article", "main"):
                 self.main -= 1
+            if self.relaxed and t in ("div", "section", "span", "td") and self.cur is None:
+                self._flush_loose()
             if t in _BLOCK or t == tag:
                 if t in _BLOCK:
                     self._flush()
@@ -168,6 +191,14 @@ class _Text(HTMLParser):
             self.title += data
         if self.cur is not None and not self.skip:
             self.cur.append(data)
+        elif self.relaxed and not self.skip and data.strip():
+            self.loose.append(data)                  # tekst prosto w <div> (np. Elementor bez <p>)
+
+    def _flush_loose(self):
+        txt = re.sub(r"\s+", " ", "".join(self.loose)).strip()
+        self.loose = []
+        if len(txt) >= 40:
+            self.blocks.append({"tag": "p", "tekst": txt, "main": self.main > 0})
 
     def _flush(self):
         if self.cur is not None:
@@ -179,6 +210,8 @@ class _Text(HTMLParser):
     def close(self):
         super().close()
         self._flush()
+        if self.relaxed:
+            self._flush_loose()
 
 
 def _main_blocks(blocks: list[dict]) -> list[dict]:
@@ -260,16 +293,45 @@ def recipe_from_ld(chunks: list[str]) -> dict | None:
     return None
 
 
-def parse(page_html: str, url: str) -> dict:
-    p = _Text()
+def _run(page_html: str, level: int) -> _Text:
+    p = _Text(level)
     try:
         p.feed(page_html)
         p.close()
     except Exception:          # bardzo zepsuty HTML — bierzemy, co zdążyło się wczytać
         pass
+    return p
+
+
+def _ld_article(chunks: list[str]) -> str:
+    """Tekst artykułu z danych strukturalnych (schema.org Article/BlogPosting „articleBody”), jeśli strona go podaje."""
+    for raw in chunks:
+        try:
+            data = json.loads(raw.strip().rstrip(";"))
+        except (ValueError, TypeError):
+            continue
+        for d in _walk(data):
+            body = d.get("articleBody") if isinstance(d, dict) else None
+            if isinstance(body, str) and len(body) > 200:
+                return html.unescape(re.sub(r"<[^>]+>", " ", body))
+    return ""
+
+
+def parse(page_html: str, url: str) -> dict:
+    p = _run(page_html, 0)
     m = p.meta
     host = urllib.parse.urlsplit(url).hostname or ""
     blocks = _main_blocks(p.blocks)
+    for level in (1, 2):                                          # 0.17.5: prawie nic — łagodniejsze próby
+        if sum(len(b["tekst"]) for b in blocks) >= MIN_TEXT:
+            break
+        b2 = _main_blocks(_run(page_html, level).blocks)
+        if sum(len(b["tekst"]) for b in b2) > sum(len(b["tekst"]) for b in blocks):
+            blocks = b2
+    if sum(len(b["tekst"]) for b in blocks) < MIN_TEXT:
+        body = _ld_article(p.ld)
+        if body:
+            blocks = [{"rodzaj": "akapit", "tekst": x.strip()} for x in re.split(r"\n\s*\n|(?<=[.!?])\s{2,}", body) if len(x.strip()) > 20]
     title = (m.get("og:title") or re.sub(r"\s+", " ", p.title).strip()
              or next((b["tekst"] for b in blocks if b["rodzaj"] == "naglowek"), "") or host)
     img = m.get("og:image") or m.get("twitter:image") or ""
@@ -505,9 +567,18 @@ def analyze_page(url: str, opt, log=print) -> Path:
     nchars = sum(len(b["tekst"]) for b in info["bloki"])
     log(f"        „{info['tytul'][:80]}” — {len(info['bloki'])} bloków tekstu ({nchars} znaków)"
         + (", przepis w danych strony" if info["przepis"] else ""))
-    if nchars < 200 and not info["przepis"]:
-        raise PageError("Na stronie prawie nie ma tekstu do streszczenia (strona może wczytywać treść skryptem "
-                        "albo wymagać logowania).")
+    if nchars < MIN_TEXT and not info["przepis"]:
+        diag = Path(opt.out_root) / "_diagnostyka"
+        saved = ""
+        try:                                         # 0.17.5: zapis strony, żeby dało się sprawdzić, co przyszło
+            diag.mkdir(parents=True, exist_ok=True)
+            f = diag / f"strona_{_safe(urllib.parse.urlsplit(final).hostname or 'x')}_{int(time.time())}.html"
+            f.write_text(page, encoding="utf-8")
+            saved = f" Zapisałem pobraną stronę do sprawdzenia: {f}"
+        except OSError:
+            pass
+        raise PageError(f"Na stronie prawie nie ma tekstu do streszczenia ({len(page)} znaków HTML, {nchars} znaków "
+                        "tekstu) — strona może wczytywać treść skryptem albo wymagać logowania." + saved)
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out = Path(opt.out_root) / f"{_safe(info['tytul'])}_{stamp}" / "techniczne"
     out.mkdir(parents=True, exist_ok=True)
