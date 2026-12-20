@@ -17,7 +17,7 @@ def long_audio(tmp_path_factory) -> Path:
     p = tmp_path_factory.mktemp("la") / "obraz 2 s, dźwięk 6 s.mp4"
     subprocess.run([find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25:duration=2",
                     "-f", "lavfi", "-i", "sine=frequency=440:duration=6", "-map", "0:v", "-map", "1:a",
-                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-y", str(p)], check=True)
+                    "-c:v", "mpeg4", "-q:v", "5", "-c:a", "aac", "-y", str(p)], check=True)
     return p
 
 
