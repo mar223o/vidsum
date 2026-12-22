@@ -23,12 +23,12 @@ ROOT = Path(__file__).parent.parent
 
 def _wheel(version: str, extra: dict | None = None) -> bytes:
     b = io.BytesIO()
+    files = {"yt_dlp/__init__.py": f"__version__ = {version!r}\nNOWY = True\n",
+             "yt_dlp/version.py": f"__version__ = {version!r}\n",
+             f"yt_dlp-{version}.dist-info/METADATA": "Name: yt-dlp\n", **(extra or {})}
     with zipfile.ZipFile(b, "w") as z:
-        z.writestr("yt_dlp/__init__.py", f"__version__ = {version!r}\nNOWY = True\n")
-        z.writestr("yt_dlp/version.py", f"__version__ = {version!r}\n")
-        z.writestr(f"yt_dlp-{version}.dist-info/METADATA", "Name: yt-dlp\n")
-        for k, v in (extra or {}).items():
-            z.writestr(k, v)
+        for k, v in files.items():          # stała data — te same bajty przy każdym zapytaniu (suma sha256 z „PyPI”)
+            z.writestr(zipfile.ZipInfo(k, date_time=(2020, 1, 1, 0, 0, 0)), v)
     return b.getvalue()
 
 
