@@ -234,12 +234,15 @@ class Worker:
         return job
 
     def remove(self, jid: str) -> bool:
-        """Usuwa oczekujący film z kolejki (trwającego nie — najpierw musiałby się skończyć)."""
+        """Usuwa oczekujący film z kolejki (trwającego nie — najpierw musiałby się skończyć). 0.17.7: także błąd."""
         with self.cv:
             job = next((j for j in self.pending if j.id == jid), None)
             if not job:
-                return False
-            self.pending.remove(job)
+                job = self.jobs.get(jid)
+                if not job or job.status not in ("blad", "przerwane") or job in self.pending:
+                    return False
+            else:
+                self.pending.remove(job)
             self.jobs.pop(jid, None)
             self._save()
         if job.upload:
@@ -301,7 +304,15 @@ class Worker:
         data = {"wersja": 1, "wstrzymana": self.paused or (include_current and bool(self.current)),
                 "zadania": [{"id": j.id, "zrodlo": j.source, "nazwa": j.label,
                              "wyslany": str(j.upload) if j.upload else None, "ustawienia": j.settings,
-                             "konwersja": j.conv, "przerwane": j is self.current} for j in items]}
+                             "konwersja": j.conv, "przerwane": j is self.current} for j in items],
+                # 0.17.7: błędy przetrwają aktualizację i ponowne uruchomienie (do „Ponów” albo „Usuń”) — 50 ostatnich
+                "bledy": [{"id": j.id, "zrodlo": j.source, "nazwa": j.label, "ustawienia": j.settings,
+                           "wyslany": str(j.upload) if j.upload else None, "konwersja": j.conv, "stan": j.status,
+                           "blad": j.error, "start": j.started, "koniec": j.finished,
+                           "tytul": (j.partial.get("meta") or {}).get("tytul")}
+                          for j in sorted((x for x in self.jobs.values() if x.status in ("blad", "przerwane")
+                                           and x not in self.pending and x is not self.current),
+                                          key=lambda x: x.finished or 0)[-50:]]}
         try:
             tmp = self.state_file.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -329,6 +340,22 @@ class Worker:
                 job.log = ["↻ Analiza została przerwana przy zamykaniu programu — zacznie się od nowa po wznowieniu."]
             self.jobs[job.id] = job
             self.pending.append(job)
+        for it in data.get("bledy") or []:                # 0.17.7: błędy z poprzedniego uruchomienia
+            if it.get("id") in self.jobs or not it.get("zrodlo"):
+                continue
+            sett = it.get("ustawienia") or {}
+            opt = self.make_options(sett) if (self.make_options and sett) else Options()
+            up = Path(it["wyslany"]) if it.get("wyslany") else None
+            if up:
+                opt.move_source = True
+            job = Job(it["id"], it["zrodlo"], it.get("nazwa") or it["zrodlo"], opt, up)
+            job.settings, job.conv = sett, it.get("konwersja") or None
+            job.status = it.get("stan") if it.get("stan") in ("blad", "przerwane") else "blad"
+            job.error = it.get("blad") or "błąd"
+            job.started, job.finished = it.get("start"), it.get("koniec")
+            if it.get("tytul"):
+                job.partial["meta"] = {"tytul": it["tytul"]}
+            self.jobs[job.id] = job
         self.restored = len(self.pending)
         self.paused = bool(self.pending) and bool(data.get("wstrzymana", True) or self.restored)
 
@@ -1233,6 +1260,8 @@ def make_handler(app: App):
                 info = getattr(app, "update_info", None)
                 if not info or not info.get("jest_nowsza") or not info.get("rodzaj"):
                     return self._json({"error": "Najpierw sprawdź aktualizacje."}, 400)
+                with app.worker.cv:                       # 0.17.7: kolejka i błędy zapisane przed aktualizacją
+                    app.worker._save()
                 try:
                     kind = apply(info, log=lambda m: None)
                 except UpdateError as e:
@@ -1369,7 +1398,7 @@ def make_handler(app: App):
                     w.set_paused(act == "pauza")
                 elif act == "usun":
                     if not w.remove(jid):
-                        return self._json({"error": "tego filmu nie ma w oczekujących"}, 400)
+                        return self._json({"error": "tego filmu nie ma w oczekujących ani w błędach"}, 400)
                 elif act == "przesun":
                     if not w.move(jid, b.get("pozycja", 0)):
                         return self._json({"error": "tego filmu nie ma w oczekujących"}, 400)
