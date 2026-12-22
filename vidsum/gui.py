@@ -376,13 +376,20 @@ class Worker:
                         job.out = analyze(job.source, job.opt, log)
                     except Exception as e:
                         # 0.17.3: link, którego yt-dlp nie obsługuje (zwykła strona, np. przepis) → streszczenie strony
+                        from .post import analyze_post, is_no_video_error
                         from .webpage import analyze_page, is_page_link
-                        if not ("Unsupported URL" in str(e) and is_page_link(job.source)):
+                        if "Unsupported URL" in str(e) and is_page_link(job.source):
+                            log("  ↪ to nie film, tylko strona internetowa — streszczam stronę")
+                            job.tracker, job.opt.mode = None, "strona"
+                            job.out = analyze_page(job.source, job.opt, log)
+                        elif is_no_video_error(e) and is_page_link(job.source):
+                            # 0.17.6: post bez filmu (zdjęcie, karuzela, tekst) — IG, TikTok, Reddit, X, Facebook…
+                            log("  ↪ w tym poście nie ma filmu — analizuję post (podpis, zdjęcia, komentarze)")
+                            job.tracker, job.opt.mode = None, "strona"
+                            job.partial.pop("meta", None)
+                            job.out = analyze_post(job.source, job.opt, log)
+                        else:
                             raise
-                        log("  ↪ to nie film, tylko strona internetowa — streszczam stronę")
-                        job.tracker = None
-                        job.opt.mode = "strona"
-                        job.out = analyze_page(job.source, job.opt, log)
                 job.status = "gotowe"
                 with self.cv:
                     self.current = None                     # film gotowy — przy zamykaniu nie wraca do kolejki
@@ -1138,7 +1145,12 @@ def make_handler(app: App):
                 a = json.loads(p.read_text(encoding="utf-8"))
                 thumb = result_root(p.parent) / "miniatura.jpg"
                 data_uri = ("data:image/jpeg;base64," + _b64.b64encode(thumb.read_bytes()).decode()) if thumb.is_file() else None
-                b = page_html(a, data_uri).replace("<head>", '<head><base target="_blank">', 1).encode("utf-8")
+                def img_src(f, _d=p.parent):              # 0.17.6: zdjęcia posta osadzone w raporcie w programie
+                    q = (_d / f).resolve()
+                    if not q.is_relative_to(_d.resolve()) or not q.is_file():
+                        return ""
+                    return "data:image/jpeg;base64," + _b64.b64encode(q.read_bytes()).decode()
+                b = page_html(a, data_uri, img_src).replace("<head>", '<head><base target="_blank">', 1).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(b)))

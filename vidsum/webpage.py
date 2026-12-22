@@ -427,7 +427,7 @@ def page_md(a: dict, files_note: bool = True) -> str:
     d = (a.get("streszczenie") or {}).get("dane") or {}
     rec = st.get("przepis") or {}
     L = [f"# {z.get('tytul') or 'Strona'}", "",
-         f"- **Link do strony:** {z.get('link') or z.get('url')}",
+         f"- **Link do {'posta' if z.get('rodzaj') == 'post' else 'strony'}:** {z.get('link') or z.get('url')}",
          f"- **Strona:** {z.get('autor') or '—'}" + (f" · **autor:** {st['autor_tekstu']}" if st.get("autor_tekstu") else ""),
          f"- **Przygotowane przez:** Vidsumly {(a.get('narzedzie') or {}).get('wersja', '')}, {a.get('utworzono') or ''}", ""]
     if files_note:
@@ -451,7 +451,7 @@ def page_md(a: dict, files_note: bool = True) -> str:
         L += ["## Uwagi", ""] + [f"- {g}" for g in a["braki"]] + [""]
     blocks = st.get("bloki") or []
     if blocks:
-        L += ["## Treść strony", "", "> Tekst ze strony bez menu, reklam i stopki. [A12] = blok nr 12 (odwołania w streszczeniu).", ""]
+        L += ["## Treść " + ("posta" if z.get("rodzaj") == "post" else "strony"), "", "> Tekst ze strony bez menu, reklam i stopki. [A12] = blok nr 12 (odwołania w streszczeniu).", ""]
         prev = ""
         for i, b in enumerate(blocks, 1):
             if prev == "punkt" and b["rodzaj"] != "punkt":
@@ -497,17 +497,29 @@ def page_md(a: dict, files_note: bool = True) -> str:
     return "\n".join(L).rstrip() + "\n"
 
 
-def page_html(a: dict, thumb: str | None = None) -> str:
+def page_html(a: dict, thumb: str | None = None, img_src=None) -> str:
+    """img_src(plik) → adres zdjęcia z posta w HTML (domyślnie „techniczne/obrazy/N.jpg” obok raportu)."""
     from .report import CSS, _inline, _md_to_html, _split
     md = page_md(a, files_note=False)
     head, secs = _split(md)
+    pics = (a.get("strona") or {}).get("obrazy") or []
+    src = img_src or (lambda f: "techniczne/" + f)
+    gallery = ("<h2>Zdjęcia</h2><div class=\"frames\">" + "".join(
+        f'<figure><img loading="lazy" src="{html.escape(src(p["file"]))}" alt="Zdjęcie {i}"><figcaption>'
+        f'<b>Zdjęcie {i}</b>{(" — " + html.escape(p["opis"])) if p.get("opis") else ""}'
+        f'{("<br><i>Napisy: " + html.escape(" | ".join(p["tekst"])) + "</i>") if p.get("tekst") else ""}</figcaption></figure>'
+        for i, p in enumerate(pics, 1)) + "</div>") if pics else ""
     title_line, _, head_rest = head.partition("\n")
     title = title_line.lstrip("# ").strip()
     parts = [f'<section class="todo">{_md_to_html("## " + t + chr(10) + b)}</section>' if t == TODO_TITLE
              else _md_to_html("## " + t + "\n" + b) for t, b in secs]
+    if gallery:                                      # zdjęcia przed „Co trzeba zrobić” (to zostaje na samym dole)
+        at = next((i for i, (t, _) in enumerate(secs) if t == TODO_TITLE), len(parts))
+        parts.insert(at, gallery)
     link = (a.get("zrodlo") or {}).get("link")
     top_img = f'<img src="{html.escape(thumb)}" alt="Miniatura strony">' if thumb else ""
-    open_link = f'<a class="film" href="{html.escape(link)}">↗ Otwórz stronę</a>' if link else ""
+    is_post = (a.get("zrodlo") or {}).get("rodzaj") == "post"
+    open_link = f'<a class="film" href="{html.escape(link)}">↗ Otwórz {"post" if is_post else "stronę"}</a>' if link else ""
     return (f"<!DOCTYPE html><html lang=\"pl\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             f"<title>{html.escape(title)}</title><style>{CSS}</style></head><body><main>"
             f"<div class=\"top\">{top_img}<div><h1>{_inline(title)}</h1>{_md_to_html(head_rest)}{open_link}</div></div>"
@@ -579,13 +591,60 @@ def analyze_page(url: str, opt, log=print) -> Path:
             pass
         raise PageError(f"Na stronie prawie nie ma tekstu do streszczenia ({len(page)} znaków HTML, {nchars} znaków "
                         "tekstu) — strona może wczytywać treść skryptem albo wymagać logowania." + saved)
+    return build_result(url, final, info, page, opt, log, t0, t_fetch)
+
+
+def _describe_images(images: list[str], out: Path, opt, log) -> list[dict]:
+    """0.17.6: zdjęcia z posta → techniczne/obrazy/N.jpg + opis modelem obrazu (ten sam co dla kadrów filmów)."""
+    if not images:
+        return []
+    (out / "obrazy").mkdir(exist_ok=True)
+    res: list[dict] = []
+    for i, u in enumerate(images[:10], 1):
+        f = out / "obrazy" / f"{i}.jpg"
+        if _download_image(u, f):
+            res.append({"file": f"obrazy/{i}.jpg", "url": u, "opis": "", "tekst": []})
+    if not res:
+        return res
+    if getattr(opt, "vision", "ollama") != "ollama":    # Claude albo bez opisu obrazu — zdjęcia bez opisu
+        return res
+    log(f"        opis zdjęć ({len(res)})…")
+    try:
+        from .llm import LLMError, Ollama
+        eng = Ollama(getattr(opt, "vision_model", None) or "qwen3-vl:4b-instruct", getattr(opt, "ollama_host", None))
+        eng.ensure(log)
+        for r in res:
+            d = eng.describe_frame(out / r["file"], f"zdjęcie {r['file'].split('/')[-1][:-4]}")
+            r["opis"] = " ".join(x for x in [d.get("scena") or "", "; ".join(d.get("czynnosci") or [])] if x).strip()
+            r["tekst"] = [x for x in (d.get("tekst_na_ekranie") or []) + (d.get("napisy_na_przedmiotach") or []) if x]
+    except Exception as e:      # model obrazu niedostępny — zdjęcia zostają bez opisu
+        log(f"        ! opis zdjęć: {e}")
+    return res
+
+
+def build_result(url: str, final: str, info: dict, page: str, opt, log, t0: float, t_fetch: float,
+                 kind: str = "strona", images: list[str] | None = None, raw_name: str = "strona.html") -> Path:
+    """Wspólny koniec dla strony i posta (0.17.6): zdjęcia, streszczenie, analiza.json, raport.md/raport.html."""
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out = Path(opt.out_root) / f"{_safe(info['tytul'])}_{stamp}" / "techniczne"
     out.mkdir(parents=True, exist_ok=True)
     log(f"  wyniki: {out}")
-    (out / "strona.html").write_text(page, encoding="utf-8")
+    (out / raw_name).write_text(page, encoding="utf-8")
     top = out.parent
-    has_img = bool(info["obraz"]) and _download_image(info["obraz"], top / "miniatura.jpg")
+    obrazy = _describe_images(images or [], out, opt, log)
+    for n, r in enumerate(obrazy, 1):                # opisy zdjęć trafiają do treści — model streszcza też je
+        info["bloki"].append({"rodzaj": "naglowek", "tekst": f"Zdjęcie {n}"})
+        if r["opis"]:
+            info["bloki"].append({"rodzaj": "akapit", "tekst": f"[opis zdjęcia — model obrazu] {r['opis']}"})
+        if r["tekst"]:
+            info["bloki"].append({"rodzaj": "akapit", "tekst": "Napisy na zdjęciu: " + " | ".join(r["tekst"])})
+    if not info.get("obraz") and obrazy:
+        info["obraz"] = obrazy[0]["url"]
+    if obrazy and info["obraz"] == obrazy[0]["url"]:
+        shutil.copyfile(out / obrazy[0]["file"], top / "miniatura.jpg")
+        has_img = True
+    else:
+        has_img = bool(info["obraz"]) and _download_image(info["obraz"], top / "miniatura.jpg")
     on_partial = getattr(opt, "on_partial", None)
     if on_partial:                                   # kolejka: tytuł, link i okładka, zanim powstanie streszczenie
         try:
@@ -627,11 +686,11 @@ def analyze_page(url: str, opt, log=print) -> Path:
     a = {"schema": "vidsum.analysis/1", "rodzaj_wyniku": "strona",
          "narzedzie": {"nazwa": "Vidsumly", "wersja": __version__},
          "utworzono": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
-         "zrodlo": {"rodzaj": "strona", "wejscie": url, "url": final, "link": url, "tytul": info["tytul"],
+         "zrodlo": {"rodzaj": kind, "wejscie": url, "url": final, "link": url, "tytul": info["tytul"],
                     "autor": info["strona"], "plik": None, "dlugosc_s": 0, "film": None, "opis": info["opis"]},
          "ustawienia": {"tryb": "strona", "streszczenie": engine_name or "brak", "whisper": "—", "obraz": "—"},
          "czasy": {"razem_s": total, "pobieranie_s": t_fetch, "streszczenie_s": t_sum},
-         "strona": {"bloki": info["bloki"], "przepis": info["przepis"], "obraz": info["obraz"],
+         "strona": {"bloki": info["bloki"], "przepis": info["przepis"], "obraz": info["obraz"], "obrazy": obrazy,
                     "autor_tekstu": info["autor"]},
          "streszczenie": {"silnik": engine_name, "dane": data}, "braki": braki,
          "kadry": [], "transkrypcja": {"segmenty": [], "jezyk": None}}
