@@ -81,6 +81,8 @@ def llm_text(a: dict) -> str:
     L: list[str] = [f"# Raport z filmu: {title}", "",
                     f"- **Autor:** {z.get('autor') or 'brak danych'}",
                     (f"- **Link do filmu:** {link}" if link else f"- **Plik:** {z.get('plik') or z.get('wejscie') or 'brak danych'}"),
+                    *(["- **Pobrane z logowaniem:** tak — serwis wymagał zalogowania; ciasteczka z przeglądarki użyte "
+                       "tylko do tego jednego pobrania"] if z.get("ciasteczka") else []),
                     f"- **Długość:** {_ts(z.get('dlugosc_s') or 0)} · **język mowy:** {tr.get('jezyk_nazwa') or tr.get('jezyk') or 'brak danych'}"
                     + (f" · **typ filmu:** {s.get('typ')}" if s.get("typ") else ""),
                     f"- **Przygotowane przez:** Vidsumly {(a.get('narzedzie') or {}).get('wersja', '')}, {a.get('utworzono') or ''}".rstrip(", "),

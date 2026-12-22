@@ -768,7 +768,7 @@ def test_youtube_auto_captions_replaced_by_whisper_on_gpu(tmp_path, monkeypatch,
     vtt.write_text("WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nStart with a grilled potatoes\n", encoding="utf-8")
     film = tmp_path / "pobrane.mp4"                       # kopia — pliki z linków są przenoszone do wyników
     film.write_bytes((DATA / "Filmy testowe ąęś" / "przepis z mową.mp4").read_bytes())
-    monkeypatch.setattr(pl, "resolve", lambda inp, tmp, c=None: Source("link", inp, film, "Fries", "x", inp, vtt, "automatyczne"))
+    monkeypatch.setattr(pl, "resolve", lambda inp, tmp, c=None, log=None: Source("link", inp, film, "Fries", "x", inp, vtt, "automatyczne"))
     calls = []
 
     class FakeWhisper:

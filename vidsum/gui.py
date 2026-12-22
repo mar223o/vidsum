@@ -149,7 +149,8 @@ class Job:
                 "stage": self.stage, "etap_po": self.stage_extra, "czesciowe": list(self.partial) if self.status == "trwa" else [],
                 "elapsed": round(end - self.started, 1) if self.started else None, "card": self.card(),
                 "tytul_filmu": (self.partial.get("meta") or {}).get("tytul"),     # 0.15.0: tytuł w kolejce zamiast linku
-                "okladka": bool(self.cover_path()), "link": self.link()}        # 0.17.3: miniatura i link w kolejce
+                "okladka": bool(self.cover_path()), "link": self.link(),         # 0.17.3: miniatura i link w kolejce
+                "ciasteczka": bool((self.partial.get("meta") or {}).get("ciasteczka"))}   # 0.17.11
 
     def link(self) -> str | None:
         """0.17.3: link do filmu (wklejony albo z pobrania) — pod tytułem w kolejce."""

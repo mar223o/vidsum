@@ -23,19 +23,70 @@ class Source:
     description: str | None = None     # opis od autora (YouTube itd.) — tekst autora, nie analiza
     chapters: list | None = None       # rozdziały od autora: [{"start", "end", "tytul"}]
     thumbnail: Path | None = None      # 0.17.0: okładka filmu z serwisu (jpg) → miniatura.jpg w wynikach
+    cookies_used: bool = False         # 0.17.11: pobrane z ciasteczkami (serwis wymagał zalogowania)
+
+
+# 0.17.11: ciasteczka TYLKO w razie potrzeby. Zawsze najpierw bez nich; gdy serwis odpowie, że post wymaga
+# zalogowania — jedna ponowna próba z ciasteczkami z wybranej przeglądarki. yt-dlp czyta je wtedy z dysku do pamięci,
+# wysyła wyłącznie do domeny serwisu (np. instagram.com), a po pobraniu czyścimy je z pamięci; niczego nie zapisujemy
+# (bez pliku ciasteczek, bez pamięci podręcznej yt-dlp na dysku).
+LOGIN_RE = re.compile(r"empty media response|login required|log ?in to|logged.?in|isn't available to everyone|"
+                      r"certain audiences|requires? (?:authentication|login|sign.?in)|private (?:video|account|post)|"
+                      r"(?:account|post|video) is private|--cookies-from-browser|age.?restrict|Sign in to confirm|"
+                      r"use --cookies", re.I)
+
+
+def needs_login(err) -> bool:
+    return bool(LOGIN_RE.search(str(err or "")))
+
+
+def cookie_opts(opts: dict, cookies_from_browser: str | None) -> dict:
+    if cookies_from_browser:
+        opts["cookiesfrombrowser"] = (cookies_from_browser,)
+        opts["cachedir"] = False                  # nic z tej sesji nie zostaje na dysku
+    return opts
+
+
+def forget_cookies(ydl) -> None:
+    try:
+        ydl.cookiejar.clear()                     # ciasteczka tylko na czas tego pobrania
+    except Exception:
+        pass
+
+
+def _short(e: BaseException) -> str:
+    return re.sub(r"\s+", " ", str(e)).strip()[:400]
+
+
+def with_login_fallback(fn, cookies_from_browser: str | None, log=print, what: str = "Ten post"):
+    """fn(cookies) → wynik. Zwraca (wynik, czy_uzyto_ciasteczek)."""
+    try:
+        return fn(None), False
+    except Exception as e:
+        if not (cookies_from_browser and needs_login(e)):
+            raise
+        log(f"  ↪ {what} wymaga zalogowania — ponawiam JEDEN raz z ciasteczkami z przeglądarki "
+            f"({cookies_from_browser}); po pobraniu nic z nich nie zostaje")
+        try:
+            return fn(cookies_from_browser), True
+        except Exception as e2:
+            raise RuntimeError(f"{_short(e)} || Próba z ciasteczkami ({cookies_from_browser}) też się nie udała: "
+                               f"{_short(e2)}") from e2
 
 
 def is_url(s: str) -> bool:
     return bool(_URL.match(s.strip()))
 
 
-def resolve(inp: str, workdir: Path, cookies_from_browser: str | None = None) -> Source:
+def resolve(inp: str, workdir: Path, cookies_from_browser: str | None = None, log=print) -> Source:
     if not is_url(inp):
         p = Path(inp).expanduser()
         if not p.is_file():
             raise FileNotFoundError(f"Nie ma takiego pliku: {p}")
         return Source("plik", inp, p.resolve())
-    return download(inp, workdir, cookies_from_browser)
+    src, used = with_login_fallback(lambda c: download(inp, workdir, c), cookies_from_browser, log)
+    src.cookies_used = used
+    return src
 
 
 def download(url: str, workdir: Path, cookies_from_browser: str | None = None, subtitles: bool = True) -> Source:
@@ -57,11 +108,10 @@ def download(url: str, workdir: Path, cookies_from_browser: str | None = None, s
         "postprocessors": [{"key": "FFmpegThumbnailsConvertor", "format": "jpg", "when": "before_dl"}],
     }
     # napisy wybieramy dopiero po odczytaniu informacji o filmie (język oryginału), zob. choose_subtitle_lang
-    if cookies_from_browser:
-        # Instagram/TikTok często wymagają zalogowania: np. "chrome", "edge", "firefox"
-        opts["cookiesfrombrowser"] = (cookies_from_browser,)
+    cookie_opts(opts, cookies_from_browser)        # 0.17.11: tylko przy ponownej próbie (with_login_fallback)
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
+          try:
             info = ydl.extract_info(url, download=False)
             if info.get("_type") == "playlist" and info.get("entries"):
                 info = info["entries"][0]
@@ -73,6 +123,8 @@ def download(url: str, workdir: Path, cookies_from_browser: str | None = None, s
             info = ydl.process_ie_result(info, download=True)
             files = [Path(d["filepath"]) for d in info.get("requested_downloads", []) if d.get("filepath")]
             path = files[0] if files else Path(ydl.prepare_filename(info))
+          finally:
+            forget_cookies(ydl)
     except Exception as e:
         if subtitles and "subtitle" in str(e).lower():   # np. HTTP 429 przy napisach — pobierz bez nich
             return download(url, workdir, cookies_from_browser, subtitles=False)
@@ -106,10 +158,13 @@ def fetch_comments(url: str, limit: int = 40, cookies_from_browser: str | None =
     import yt_dlp
     opts = {"skip_download": True, "getcomments": True, "quiet": True, "no_warnings": True,
             "extractor_args": {"youtube": {"max_comments": [str(limit), "all", "0"], "comment_sort": ["top"]}}}
-    if cookies_from_browser:
-        opts["cookiesfrombrowser"] = (cookies_from_browser,)
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=False)
+    def run(cookies):
+        with yt_dlp.YoutubeDL(cookie_opts(dict(opts), cookies)) as ydl:
+            try:
+                return ydl.extract_info(url, download=False)
+            finally:
+                forget_cookies(ydl)
+    info, _ = with_login_fallback(run, cookies_from_browser, log=lambda m: None)
     return parse_comments(info.get("comments") or [], limit)
 
 

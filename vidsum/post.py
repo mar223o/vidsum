@@ -129,12 +129,17 @@ def _best_thumb(thumbs) -> str | None:
 
 def ytdlp_post(url: str, cookies_from_browser: str | None = None) -> dict:
     import yt_dlp
+    from .fetch import cookie_opts, forget_cookies, with_login_fallback
     opts = {"quiet": True, "no_warnings": True, "skip_download": True, "ignore_no_formats_error": True,
             "noplaylist": False}
-    if cookies_from_browser:
-        opts["cookiesfrombrowser"] = (cookies_from_browser,)
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=False, process=False)
+
+    def run(cookies):
+        with yt_dlp.YoutubeDL(cookie_opts(dict(opts), cookies)) as ydl:
+            try:
+                return ydl.extract_info(url, download=False, process=False)
+            finally:
+                forget_cookies(ydl)
+    info, _ = with_login_fallback(run, cookies_from_browser, log=lambda m: None)   # 0.17.11
     return post_from_info(info or {})
 
 

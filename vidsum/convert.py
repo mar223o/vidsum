@@ -182,14 +182,17 @@ def download(url: str, fmt: str, workdir: Path, cookies_from_browser: str | None
             "ffmpeg_location": str(Path(find_tool("ffmpeg")).parent)}
     if fmt == "mp4":
         opts["merge_output_format"] = "mp4"
-    if cookies_from_browser:
-        opts["cookiesfrombrowser"] = (cookies_from_browser,)
+    from .fetch import cookie_opts, forget_cookies
+    cookie_opts(opts, cookies_from_browser)        # 0.17.11: tylko przy ponownej próbie (with_login_fallback)
     with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=True)
-        if info.get("_type") == "playlist" and info.get("entries"):
-            info = info["entries"][0]
-        files = [Path(d["filepath"]) for d in info.get("requested_downloads", []) if d.get("filepath")]
-        path = files[0] if files else Path(ydl.prepare_filename(info))
+        try:
+            info = ydl.extract_info(url, download=True)
+            if info.get("_type") == "playlist" and info.get("entries"):
+                info = info["entries"][0]
+            files = [Path(d["filepath"]) for d in info.get("requested_downloads", []) if d.get("filepath")]
+            path = files[0] if files else Path(ydl.prepare_filename(info))
+        finally:
+            forget_cookies(ydl)
     if not path.is_file():
         raise ConvertError("yt-dlp nie zwrócił pobranego pliku.")
     return path, {"title": info.get("title"), "artist": info.get("artist") or info.get("uploader") or info.get("channel")}
@@ -212,7 +215,9 @@ def convert(inp: str, fmt: str, out_dir: Path, cookies_from_browser: str | None 
 
             def dl(frac, done_files):
                 progress("pobieranie", min(1.0, (min(done_files, n_parts - 1) + frac) / n_parts))
-            src, meta = download(inp.strip(), fmt, tmp, cookies_from_browser, dl)
+            from .fetch import with_login_fallback
+            (src, meta), _used = with_login_fallback(lambda c: download(inp.strip(), fmt, tmp, c, dl),
+                                                     cookies_from_browser, log)
             progress("pobieranie", 1.0)
         else:
             src = Path(inp.strip().strip('"')).expanduser()

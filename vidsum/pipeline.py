@@ -239,7 +239,7 @@ def analyze(inp: str, opt: Options, log: Log = print) -> Path:
             except LLMError:
                 pass
         threading.Thread(target=early_text, daemon=True).start()
-    src = resolve(inp, tmp, opt.cookies_from_browser)
+    src = resolve(inp, tmp, opt.cookies_from_browser, log)
     # 0.17.2: link do filmu w raporcie i w prompcie dla Claude — dokładnie ten, który wkleił użytkownik
     link = src.original if src.kind == "link" else (opt.source_link or None)
     if link and not src.webpage_url:
@@ -265,7 +265,8 @@ def analyze(inp: str, opt: Options, log: Log = print) -> Path:
         log(f"  długość {ts(info.duration)}, {info.width}x{info.height}, audio: {'tak' if info.has_audio else 'nie'}")
     _emit(opt, "meta", {"tytul": src.title or src.path.stem, "autor": src.uploader, "dlugosc_s": round(info.duration, 2),
                         "url": src.webpage_url, "szerokosc": info.width, "wysokosc": info.height,
-                        "miniatura": str(src.thumbnail) if getattr(src, "thumbnail", None) else None})   # 0.17.3: okładka w kolejce
+                        "miniatura": str(src.thumbnail) if getattr(src, "thumbnail", None) else None,
+                        "ciasteczka": bool(getattr(src, "cookies_used", False))})   # 0.17.3: okładka w kolejce
     gaps: list[str] = []
     timings: dict[str, float] = {"pobieranie_s": t_fetch} if src.kind == "link" else {}
     # 0.11.0: czarne pasy wpalone w obraz — tylko do wyświetlania w odtwarzaczu (plik zostaje bez zmian); w tle, CPU
@@ -1083,6 +1084,7 @@ def analyze(inp: str, opt: Options, log: Log = print) -> Path:
         "narzedzie": {"nazwa": "Vidsumly", "wersja": __version__},
         "utworzono": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
         "zrodlo": {"rodzaj": src.kind, "wejscie": src.original, "url": src.webpage_url, "link": link,
+                   "ciasteczka": bool(getattr(src, "cookies_used", False)),
                    "tytul": src.title, "autor": src.uploader, "plik": src.path.name,
                    "sha256": src_sha, "dlugosc_s": round(info.duration, 2),
                    "szerokosc": info.width, "wysokosc": info.height, "audio": info.has_audio, "wideo": info.has_video,
