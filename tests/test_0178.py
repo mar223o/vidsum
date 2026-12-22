@@ -43,7 +43,7 @@ def pypi():
             whl = _wheel(state["version"], state["extra"])
             if self.path.startswith("/pypi"):
                 sha = "0" * 64 if state["bad_sha"] else hashlib.sha256(whl).hexdigest()
-                body = json.dumps({"info": {"version": state["version"]}, "urls": [
+                body = json.dumps({"info": {"version": state["version"], "requires_python": state.get("py")}, "urls": [
                     {"packagetype": "sdist", "filename": "yt_dlp.tar.gz", "url": base + "/x.tgz", "digests": {"sha256": "1"}},
                     {"packagetype": "bdist_wheel", "filename": f"yt_dlp-{state['version']}-py3-none-any.whl",
                      "url": base + "/whl", "digests": {"sha256": sha}}]}).encode()
@@ -163,3 +163,13 @@ def test_ui_paste_button_and_right_click_menu(app, monkeypatch):  # noqa: F811
         pg2.wait_for_function("document.querySelector('#links').value.length > 0")
         assert pg2.input_value("#links") == "https://youtu.be/zserwera11"
         b.close()
+
+
+def test_skips_version_needing_newer_python(pypi, tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    from vidsum import ytdlp_update as yu
+    pypi["py"] = ">=3.99"
+    r = yu.check_and_install(pypi["url"], force=True)
+    assert r["nowa"] is False and "wymaga Pythona 3.99+" in r["blad"] and yu.active_overlay() is None
+    pypi["py"] = f">={sys.version_info[0]}.{sys.version_info[1]}"
+    assert yu.check_and_install(pypi["url"], force=True)["nowa"] is True

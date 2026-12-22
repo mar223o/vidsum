@@ -95,6 +95,10 @@ def check_and_install(index_url: str = PYPI, force: bool = False, log=lambda m: 
         stamp.write_text(str(time.time()), encoding="utf-8")
         if _ver(latest) <= _ver(have or ""):
             return {"wersja": have, "nowa": False, "blad": None}
+        need = re.search(r">=\s*(\d+)\.(\d+)", meta["info"].get("requires_python") or "")
+        if need and sys.version_info[:2] < (int(need.group(1)), int(need.group(2))):   # 0.17.9: za stary Python
+            return {"wersja": have, "nowa": False,
+                    "blad": f"yt-dlp {latest} wymaga Pythona {need.group(1)}.{need.group(2)}+ — zostaje {have}"}
         wheel = next(u for u in meta["urls"] if u.get("packagetype") == "bdist_wheel" and u["filename"].endswith("py3-none-any.whl"))
         data = _get(wheel["url"])
         if hashlib.sha256(data).hexdigest() != wheel["digests"]["sha256"]:
