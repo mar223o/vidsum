@@ -206,7 +206,8 @@ class Worker:
         self.restored = 0
         if state_file:
             self._restore()
-        threading.Thread(target=self._loop, daemon=True).start()
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.thread.start()
 
     # --- operacje ---
     def find_duplicate(self, source: str, conv: str | None = None) -> Job | None:

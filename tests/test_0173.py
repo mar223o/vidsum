@@ -164,7 +164,9 @@ def test_phone_test_endpoint(app, ntfy):
 def test_worker_keeps_computer_awake_only_while_working(app, monkeypatch):
     from vidsum import gui, power
     calls = []
-    monkeypatch.setattr(power, "keep_awake", lambda on: calls.append(on) or True)
+    # tylko wywołania z wątku TEJ kolejki (na Windows kończyły się w tle kolejki z wcześniejszych testów)
+    monkeypatch.setattr(power, "keep_awake", lambda on: (threading.current_thread() is app.worker.thread
+                                                         and calls.append(on)) or True)
     gate = threading.Event()
     monkeypatch.setattr(gui, "analyze", lambda src, opt, log: gate.wait(5) and None)
     from vidsum.gui import Job
