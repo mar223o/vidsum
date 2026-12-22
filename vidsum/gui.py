@@ -488,6 +488,13 @@ class App:
         self._done_batches: dict[str, list[dict]] = {}       # 0.17.3: osobno dla Windows i telefonu
         self.worker = Worker(app_dir() / "kolejka.json", self.options, self.after_analysis, self.job_ended)
         self.worker.awake = lambda: bool(self.settings.get("nie_usypiaj", True))
+        # 0.17.8: świeższy yt-dlp z folderu danych (aktualizowany sam, raz na dobę — tylko w programie z instalatora)
+        from . import ytdlp_update
+        from .update import build_info
+        self.ytdlp_info = {"wersja": ytdlp_update.current_version(), "nowa": False, "blad": None}
+        ytdlp_update.activate()
+        if build_info() and self.settings.get("aktualizuj_ytdlp", True):
+            threading.Thread(target=self.update_ytdlp, daemon=True).start()
         self.cleanup_uploads()
         self.scan_library()
         if sys.platform == "win32" and self.settings.get("powiadomienia", "kazdy") != "wylaczone":
@@ -593,7 +600,7 @@ class App:
              # powiadomienia Windows: po każdym filmie / po ostatnim z kolejki / wyłączone
              "tryb_an": "pelna", "tryb_tr": "mowa", "powiadomienia": "kazdy",
              # 0.16.1: sprawdzanie aktualizacji także w trakcie pracy (bez ponownego uruchamiania) i powiadomienie Windows o nowej wersji
-             "aktualizacje_w_trakcie": True, "powiadom_aktualizacja": True}
+             "aktualizacje_w_trakcie": True, "powiadom_aktualizacja": True, "aktualizuj_ytdlp": True}
         try:
             saved = json.loads(self.settings_file.read_text(encoding="utf-8"))
             if saved.get("wersja_ustawien", 0) < 2 and saved.get("whisper") == "small":
@@ -648,6 +655,11 @@ class App:
                 threading.Thread(target=notify.toast, args=msg, daemon=True).start()
             else:
                 threading.Thread(target=self.send_phone, args=msg, daemon=True).start()
+
+    def update_ytdlp(self, force: bool = False) -> dict:
+        from . import ytdlp_update
+        self.ytdlp_info = {**ytdlp_update.check_and_install(force=force), "czas": time.time()}
+        return self.ytdlp_info
 
     def send_phone(self, title: str, body: str) -> tuple[bool, str]:
         """0.17.3: powiadomienie na telefon (ntfy). Wynik zapamiętany do diagnostyki w Ustawieniach."""
@@ -1120,6 +1132,13 @@ def make_handler(app: App):
                 return self._json({k: v for k, v in app.update_info.items() if not k.startswith("_")})
             if u.path == "/api/ustawienia":
                 return self._json(app.settings)
+            if u.path == "/api/schowek":                 # 0.17.8: „Wklej” — tekst ze schowka (gdy okno nie da go stronie)
+                from .clipboard import read_text
+                return self._json({"tekst": read_text()})
+            if u.path == "/api/ytdlp":                   # 0.17.8: wersja yt-dlp (Ustawienia → Aktualizacje)
+                from . import ytdlp_update
+                return self._json({**app.ytdlp_info, "wersja": ytdlp_update.current_version(),
+                                   "wbudowana": ytdlp_update.builtin_version()})
             if u.path == "/api/ollama":                  # 0.12.0: pierwsze uruchomienie bez PowerShella
                 from . import ollama_setup
                 return self._json(ollama_setup.state(app.models_needed()))
@@ -1221,6 +1240,8 @@ def make_handler(app: App):
                 return
             if u.path == "/api/ustawienia":
                 return self._json(app.save_settings(self._body()))
+            if u.path == "/api/ytdlp":                   # 0.17.8: „Sprawdź teraz”
+                return self._json(app.update_ytdlp(force=True))
             if u.path == "/api/telefon/test":            # 0.17.3: „Wyślij testowe” na telefon (ntfy)
                 ok, err = app.send_phone("Vidsumly: test", "Tak będą wyglądać powiadomienia o gotowych filmach.")
                 return self._json({"ok": ok, "error": err or None}, 200 if ok else 502)
