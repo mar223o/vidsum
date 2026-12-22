@@ -1183,6 +1183,27 @@ def make_handler(app: App):
                 self.end_headers()
                 self.wfile.write(b)
                 return
+            m = re.fullmatch(r"/api/zadania/(\w+)/raport-html", u.path)
+            if m:                                        # 0.17.12: układ „Raport” — raport.html w programie (iframe)
+                p = self._job_file(m.group(1), "analiza.json")
+                if not p or not p.is_file():
+                    return self._json({"error": "nie znaleziono"}, 404)
+                import base64 as _b64
+                from .report import report_html
+                a = json.loads(p.read_text(encoding="utf-8"))
+                thumb = result_root(p.parent) / "miniatura.jpg"
+                data_uri = ("data:image/jpeg;base64," + _b64.b64encode(thumb.read_bytes()).decode()) if thumb.is_file() else None
+                pre = f"/api/zadania/{m.group(1)}/plik/"
+                b = report_html(a, pre, data_uri, None)
+                b = re.sub(r'src="(' + re.escape(pre) + r'[^"?]+)"', lambda x: f'src="{x.group(1)}?t={app.token}"', b)
+                b = b.replace("<head>", '<head><base target="_blank">', 1).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(b)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(b)
+                return
             m = re.fullmatch(r"/api/zadania/(\w+)/raport-strony", u.path)
             if m:                                        # 0.17.3: raport strony do podglądu w programie (iframe)
                 p = self._job_file(m.group(1), "analiza.json")

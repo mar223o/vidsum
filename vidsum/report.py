@@ -130,6 +130,7 @@ CSS = """
 main{max-width:860px;margin:0 auto;padding:32px 22px 80px}
 .top{display:grid;grid-template-columns:200px 1fr;gap:22px;align-items:start;margin-bottom:12px}
 .top img{width:100%;border-radius:12px;display:block}
+.top:not(:has(img)){grid-template-columns:1fr}
 h1{font-size:30px;line-height:1.15;letter-spacing:-.02em;margin:0 0 12px}
 h2{font-size:20px;margin:34px 0 10px;padding-top:12px;border-top:1px solid var(--line)}
 h3{font-size:16px;margin:20px 0 6px}
